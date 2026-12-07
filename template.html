@@ -159,7 +159,12 @@
       <span id="calUptime" class="muted" style="margin-left:auto;font-size:13px;"></span>
     </div>
     <div class="mall" id="calGrid"></div>
-    <div class="muted" id="calNote" style="font-size:12px;margin-top:8px;"></div>
+    <div class="legend" id="calNote" style="margin-top:8px;">
+      <span><span class="dot up"></span>网站正常</span>
+      <span><span class="dot unknown"></span>平台登录后异常</span>
+      <span><span class="dot down"></span>网站故障</span>
+      <span><span class="dot" style="background:#e9eef6"></span>无数据（不等于故障）</span>
+    </div>
   </section>
 
   <section class="panel">
@@ -473,7 +478,12 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       else { up.textContent = '本月暂无数据'; }
     }
     var note = document.getElementById('calNote');
-    if (note) { note.textContent = '绿 = 网站正常 · 橙 = 平台登录后异常 · 红 = 网站故障 · 浅灰 = 无数据（本机会话失效不计入颜色）'; }
+    if (note && note.children && note.children.length === 0) {
+      note.innerHTML = '<span><span class="dot up"></span>网站正常</span>' +
+        '<span><span class="dot unknown"></span>平台登录后异常</span>' +
+        '<span><span class="dot down"></span>网站故障</span>' +
+        '<span><span class="dot" style="background:#e9eef6"></span>无数据（不等于故障）</span>';
+    }
   }
   function updateCalBtns() {
     var now = new Date();
