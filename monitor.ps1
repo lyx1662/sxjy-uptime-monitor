@@ -128,6 +128,8 @@ function New-MonitorState {
         initialized        = $false
         overall            = 'UNKNOWN'
         overallSince       = $null
+        platformSince      = $null
+        platformExcludedSeconds = 0
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
         suppressUntil      = $null
@@ -154,7 +156,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformExcludedSeconds', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -1562,6 +1564,35 @@ function Write-MonitorChangelog {
     try { [System.IO.File]::WriteAllText($script:P.Changelog, $html, [System.Text.UTF8Encoding]::new($false)) } catch { }
 }
 
+function Update-PlatformRunStats {
+    # 平台连续正常/异常的起点 + 本轮累计的睡眠/关机空档
+    param([datetime]$Now, $State, [string]$Overall, [datetime]$PrevCheck)
+    $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
+    $hist = @(Read-MonitorHistory -Hours $historyHours)
+    $sess = Get-SessionDisplay
+    $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
+    if ($null -eq $combined.since) {
+        $State.platformSince = $null
+        $State.platformExcludedSeconds = 0
+        return
+    }
+    $sinceMs = [long]$combined.since
+    $runStart = [DateTimeOffset]::FromUnixTimeMilliseconds($sinceMs).LocalDateTime
+    $prevRun = ConvertTo-DateTimeSafe $State.platformSince
+    if ($null -eq $prevRun -or [math]::Abs(($prevRun - $runStart).TotalSeconds) -gt 120) {
+        # 新的一轮开始（或首次启用）：用现有历史初始化已排除空档
+        $info = Get-MonitoredTimeInfo -FromMs $sinceMs -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
+        $State.platformSince = $runStart.ToString('o')
+        $State.platformExcludedSeconds = [long]$info.excludedSeconds
+    } elseif ($null -ne $PrevCheck) {
+        $gapSec = [long](($Now - $PrevCheck).TotalSeconds)
+        if ($gapSec -ge 600 -and $PrevCheck -ge $runStart.AddSeconds(-60)) {
+            # 睡眠/关机期间没有检测记录，把这整段累计到本轮“未计时间”
+            $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $gapSec
+        }
+    }
+}
+
 function Write-MonitorDashboard {
     param($State, [datetime]$Now, [string]$Overall)
     $intervalMinutes = [int](Get-CfgValue $script:Config 'intervalMinutes' 2)
@@ -1633,7 +1664,14 @@ function Write-MonitorDashboard {
     $overallExcludedText = ''
     if ($null -ne $combinedInfo.since) {
         $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
-        $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
+        $stateSince = ConvertTo-DateTimeSafe $State.platformSince
+        if ($null -ne $stateSince -and [math]::Abs(($stateSince - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds) -lt 120) {
+            $wallSec = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds)
+            $excludedSec = [long]$State.platformExcludedSeconds
+            $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
+        } else {
+            $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
+        }
         $overallWallSec = [long][math]::Max(0, ($Now - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds)
         $overallWallText = Format-DurationSeconds -Seconds $overallWallSec
         $overallActiveText = Format-DurationSeconds -Seconds $timeInfo.activeSeconds
@@ -1756,7 +1794,12 @@ function Write-MonitorStatusText {
     $lines.Add('登录后状态：' + $sessionText)
     if ($null -ne $combinedInfo.since) {
         $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime
-        $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
+        $stateSince = ConvertTo-DateTimeSafe $State.platformSince
+        if ($null -ne $stateSince -and [math]::Abs(($stateSince - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds) -lt 120) {
+            $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds - [long]$State.platformExcludedSeconds); excludedSeconds = [long]$State.platformExcludedSeconds }
+        } else {
+            $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
+        }
         $wallSec = [long][math]::Max(0, ($Now - $since).TotalSeconds)
         $durationText = '（平台连续正常 ' + (Format-DurationSeconds -Seconds $wallSec) + '；实际监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
         if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
@@ -1942,6 +1985,7 @@ function Invoke-SessionMonitor {
 function Invoke-CheckCycle {
     $now = Get-Date
     $state = Read-MonitorState
+    $prevCheckBefore = ConvertTo-DateTimeSafe $state.lastCheck
     Initialize-MonitorHistory -State $state
     Repair-MonitorHistoryMarks
     Initialize-MonitorEvents
@@ -2078,6 +2122,9 @@ function Invoke-CheckCycle {
 
     # 每日统计（月度可用性用）
     Update-DailyStats -Now $now -HttpMark $histMark -SessionMark $sessionMarkNow
+
+    # 平台连续状态起点 + 睡眠/关机空档累计（跨多次睡眠累计，状态变化时重置）
+    Update-PlatformRunStats -Now $now -State $state -Overall $overall -PrevCheck $prevCheckBefore
 
     # 磁盘占用检查（默认 6 小时一次，超过 1GB 自动清理缓存 / 旧日志 / 旧事件）
     Invoke-MonitorCleanup -Now $now -State $state
