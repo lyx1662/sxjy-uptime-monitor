@@ -388,10 +388,16 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (kind === 'TARGET_DOWN' || kind === 'LOCAL_NET') return 'down';
     if (kind === 'TARGET_UP' || kind === 'SESSION_OK') return 'up';
     if (kind === 'FLAP') return 'flap';
-    if (kind === 'SESSION_CHECK') return /异常|未授权|失效|故障/.test(text) ? 'down' : 'up';
-    if (kind.indexOf('SESSION_') === 0) return 'down';
+    if (kind === 'SESSION_CHECK') {
+      if (/正常/.test(text)) return 'up';
+      return 'flap'; // 平台登录后异常 / 本机会话失效 → 橙黄色
+    }
+    if (kind.indexOf('SESSION_') === 0) {
+      return 'flap'; // 其他登录态异常 → 橙黄色
+    }
     if (kind === 'NOTIFY') {
       if (/RECOVERY|恢复正常|恢复/i.test(text)) return 'up';
+      if (/登录会话失效|登录态检测异常|登录后/.test(text)) return 'flap';
       if (/DOWN|异常|故障|未授权|失效/i.test(text)) return 'down';
       if (/FLAP|抖动/i.test(text)) return 'flap';
     }
