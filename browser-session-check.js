@@ -62,26 +62,68 @@ async function main() {
 
   const browser = await connect(version.webSocketDebuggerUrl);
 
+  // 先注入“登录时保存下来的平台 Cookie”：Chrome 关闭后 session Cookie 可能丢失，
+  // 这一步可以把登录态补回来，避免每次重启 Chrome 都变成“会话失效”。
+  let savedStorage = {};
+  try {
+    const path = require('path');
+    const cookieFile = path.join(__dirname, 'state', 'session-cookies.json');
+    if (fs.existsSync(cookieFile)) {
+      const rawSaved = JSON.parse(fs.readFileSync(cookieFile, 'utf8'));
+      const savedCookies = Array.isArray(rawSaved) ? rawSaved : ((rawSaved && rawSaved.cookies) || []);
+      savedStorage = (!Array.isArray(rawSaved) && rawSaved && rawSaved.storage) ? rawSaved.storage : {};
+      const cookies = savedCookies
+        .filter((c) => String(c.domain || '').indexOf('sxsjyggfw') >= 0)
+        .map((c) => {
+          const o = { name: c.name, value: c.value, domain: c.domain, path: c.path || '/' };
+          if (c.secure) { o.secure = true; }
+          if (c.httpOnly) { o.httpOnly = true; }
+          if (c.sameSite && ['Lax', 'Strict', 'None'].indexOf(c.sameSite) >= 0) { o.sameSite = c.sameSite; }
+          if (typeof c.expires === 'number' && c.expires > 0) { o.expires = c.expires; }
+          return o;
+        });
+      if (cookies.length) {
+        await browser.send('Storage.setCookies', { cookies });
+      }
+    }
+  } catch (e) { }
+
+  if (!process.env.SKIP_FRESH_HANDOFF) {
   // 关键：先清掉“综评应用自己的会话”，保留平台（sxsjyggfw）登录态，
   // 然后重新走一遍真实的 SSO 跳转 —— 这样检查的是“新登录能不能进”，
   // 而不是靠之前缓存下来的旧应用会话“假装正常”。
   try {
-    await browser.send('Network.enable', {});
-  } catch (e) { }
-  try {
-    const ck = await browser.send('Storage.getCookies', {});
-    for (const c of (ck.cookies || [])) {
-      const domain = String(c.domain || '');
-      if (domain.indexOf('zhszpj') >= 0) {
-        try { await browser.send('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path }); } catch (e) { }
-      }
-    }
-  } catch (e) { }
-  try {
     await browser.send('Storage.clearDataForOrigin', {
       origin: 'https://zhszpj.sxsjyggfw.cn',
-      storageTypes: 'local_storage,cache_storage,indexeddb,websql,service_workers'
+      storageTypes: 'cookies,local_storage,cache_storage,indexeddb,websql,service_workers'
     });
+  } catch (e) { }
+
+  }
+
+  // 注入平台 localStorage / sessionStorage：登录令牌可能在这里，Chrome 强制关闭后可能没落盘
+  try {
+    for (const origin of Object.keys(savedStorage || {})) {
+      if (String(origin).indexOf('sxsjyggfw.cn') < 0 || String(origin).indexOf('zhszpj') >= 0) { continue; }
+      const data = savedStorage[origin] || {};
+      const local = data.local || {};
+      const session = data.session || {};
+      if (!Object.keys(local).length && !Object.keys(session).length) { continue; }
+      const t = await browser.send('Target.createTarget', { url: origin + '/user/index', background: true });
+      await sleep(3500);
+      let target = null;
+      try {
+        const list = await getJson(`http://127.0.0.1:${port}/json/list`);
+        target = (list || []).find((x) => x.id === t.targetId);
+      } catch (e) { }
+      if (target && target.webSocketDebuggerUrl) {
+        const p = await connect(target.webSocketDebuggerUrl);
+        const expr = '(function(){try{var L=' + JSON.stringify(local) + ';var S=' + JSON.stringify(session) + ';for(var k in L){localStorage.setItem(k,L[k]);}for(var k2 in S){sessionStorage.setItem(k2,S[k2]);}}catch(e){}})()';
+        await p.send('Runtime.evaluate', { expression: expr, returnByValue: true }).catch(() => { });
+        p.ws.close();
+      }
+      try { await browser.send('Target.closeTarget', { targetId: t.targetId }); } catch (e) { }
+    }
   } catch (e) { }
 
   const created = await browser.send('Target.createTarget', { url: YHS_INDEX, background: false });

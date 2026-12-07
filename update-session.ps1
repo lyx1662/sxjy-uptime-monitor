@@ -25,6 +25,20 @@ foreach ($c in @(
 )) { if (Test-Path -LiteralPath $c) { $chrome = $c; break } }
 if (-not $chrome) { Write-Host '没有找到 Chrome 或 Edge，请先安装 Chrome。' -ForegroundColor Red; exit 1 }
 
+# 如果后台正在做登录态检查，等它结束再打开浏览器，避免 Chrome 配置被占用
+$lockPath = Join-Path $root 'state\session-check.lock'
+$deadline = (Get-Date).AddSeconds(120)
+while ((Get-Date) -lt $deadline) {
+    try {
+        $fs = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+        $fs.Close()
+        break
+    } catch {
+        Write-Host '后台正在检查登录态，稍等一下…' -ForegroundColor Yellow
+        Start-Sleep -Seconds 3
+    }
+}
+
 Write-Host '==============================================' -ForegroundColor Cyan
 Write-Host '  更新登录会话（只需登录一次）' -ForegroundColor Cyan
 Write-Host '==============================================' -ForegroundColor Cyan
@@ -35,6 +49,7 @@ $proc = Start-Process -FilePath $chrome -ArgumentList @(
     "--user-data-dir=$profileDir",
     '--no-first-run',
     '--no-default-browser-check',
+    '--remote-debugging-port=9226',
     'https://sxsjyggfw.cn/wwwroot/sxedu/index.shtml'
 ) -PassThru
 
@@ -44,6 +59,23 @@ try {
     Write-Host '登录成功、能看到右上角你的名字之后，回到这个窗口。' -ForegroundColor Yellow
     Write-Host ''
     Read-Host '登录好了以后，按回车保存登录状态'
+
+    Start-Sleep -Seconds 3
+    # 把登录 Cookie 额外保存一份，防止 Chrome 被关闭后“会话 Cookie”丢失
+    try {
+        $node = Get-Command node -ErrorAction SilentlyContinue
+        if ($node) {
+            $stateDir = Join-Path $root 'state'
+            if (-not (Test-Path -LiteralPath $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
+            $outFile = Join-Path $stateDir 'session-cookies.json'
+            $capOut = & $node.Source (Join-Path $root 'capture-cookies.js') 9226 $outFile 2>$null | Out-String
+            if (Test-Path -LiteralPath $outFile) {
+                Write-Host '登录 Cookie 和本地令牌已额外保存，监测会更稳。' -ForegroundColor Green
+                if ($capOut -match '"ok":true') { Write-Host '登录态自检：正常 ✅' -ForegroundColor Green }
+                elseif ($capOut -match '"ok":false') { Write-Host '登录态自检：异常 ⚠️（平台可能又在抽风，稍后监测会继续检查）' -ForegroundColor Yellow }
+            }
+        }
+    } catch { }
 
     Write-Host ''
     Write-Host '登录状态已保存在独立 Chrome 配置里，后台监测会直接使用它。' -ForegroundColor Green

@@ -142,9 +142,8 @@
     <h2>最近 24 小时整体情况（每格 = 1 小时）</h2>
     <div class="timeline" id="timeline"></div>
     <div class="legend">
-      <span><span class="dot up"></span>全部正常</span>
-      <span><span class="dot unknown"></span>部分异常/抖动</span>
-      <span><span class="dot down"></span>异常</span>
+      <span><span class="dot up"></span>网站正常</span>
+      <span><span class="dot down"></span>网站故障</span>
       <span><span class="dot" style="background:#e9eef6"></span>无数据（不等于故障）</span>
     </div>
     <div class="muted" id="tlNote" style="font-size:12px;margin-top:6px;"></div>
@@ -267,7 +266,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     $('uptimeS').textContent = '暂无足够数据';
   } else {
     $('uptime').textContent = D.uptime24h + '%';
-    $('uptimeS').textContent = D.checkCount24h + ' 次检测样本';
+    $('uptimeS').textContent = D.checkCount24h + ' 次检测样本（网站）';
   }
   $('lastSuccess').textContent = fmtShort(D.lastSuccess);
 
@@ -340,7 +339,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     for (var j = 0; j < buckets.length; j++) {
       if (ms >= buckets[j].from && ms < buckets[j].to) {
         if (h.o === 'U' || h.o === 'D') { buckets[j].n++; }
-        if (h.o === 'U' && h.s !== 'A') buckets[j].up++;
+        if (h.o === 'U') buckets[j].up++;
         if (h.o === 'D') buckets[j].down++;
         if (h.s === 'A') buckets[j].auth++;
         break;
@@ -360,9 +359,8 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     } else {
       var pct = Math.round(b.up * 100 / b.n);
       if (b.down > 0) { d.className = 'tl p0'; }
-      else if (b.auth > 0) { d.className = 'tl p50'; }
-      else { d.className = 'tl ' + (pct >= 99 ? 'p100' : (pct >= 50 ? 'p50' : 'p0')); }
-      d.title = label + ' · 可用率 ' + pct + '%（' + b.up + '/' + b.n + ' 次正常）' + (b.auth > 0 ? ' · 登录后异常 ' + b.auth + ' 次' : '');
+      else { d.className = 'tl p100'; }
+      d.title = label + ' · 网站可用率 ' + pct + '%（' + b.up + '/' + b.n + ' 次正常）' + (b.auth > 0 ? ' · 登录后异常 ' + b.auth + ' 次（本机侧问题，不影响网站颜色）' : '');
     }
     tl.appendChild(d);
   });
@@ -428,7 +426,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       }
     }
   })();
-  function calPct(info) { return Math.round(info.u * 1000 / info.n) / 10; }
+  function calPct(info) { return Math.round((info.n - info.h) * 1000 / info.n) / 10; }
   function renderCalendar() {
     var y = calDate.getFullYear(), m = calDate.getMonth();
     var title = document.getElementById('calMonth');
@@ -446,11 +444,10 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       var cls = 'mbar';
       var tip = key + ' · 无检测数据';
       if (info && info.n > 0) {
-        sumN += info.n; sumU += info.u;
+        sumN += info.n; sumU += (info.n - info.h);
         if (info.h > 0) { cls += ' mbad'; }
-        else if (info.a > 0) { cls += ' mwarn'; }
-        tip = key + ' · 可用率 ' + calPct(info) + '%（' + info.u + '/' + info.n + ' 次正常）';
-        if (info.h > 0 || info.a > 0) { tip += ' · 网站异常 ' + info.h + ' 次 · 登录异常 ' + info.a + ' 次'; }
+        tip = key + ' · 网站可用率 ' + calPct(info) + '%（' + (info.n - info.h) + '/' + info.n + ' 次正常）';
+        if (info.h > 0 || info.a > 0) { tip += ' · 网站异常 ' + info.h + ' 次 · 登录异常 ' + info.a + ' 次（本机侧问题，不影响网站颜色）'; }
       } else if (isCurrentMonth && d > today.getDate()) {
         cls += ' mfuture';
         tip = key + ' · 还没到这一天';
@@ -466,7 +463,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       else { up.textContent = '本月暂无数据'; }
     }
     var note = document.getElementById('calNote');
-    if (note) { note.textContent = '绿 = 全部正常 · 橙 = 登录后异常 · 红 = 网站异常 · 浅灰 = 无数据（不等于故障）'; }
+    if (note) { note.textContent = '绿 = 网站正常 · 红 = 网站故障 · 浅灰 = 无数据（登录态问题不计入颜色）'; }
   }
   function updateCalBtns() {
     var now = new Date();

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1468,7 +1468,7 @@ function Write-MonitorDashboard {
     foreach ($h in $hist) {
         $o = [string]$h.o
         if ($o -eq 'U' -or $o -eq 'D') { $totalCount++ }
-        if ($o -eq 'U' -and [string]$h.s -ne 'A') { $upCount++ }
+        if ($o -eq 'U') { $upCount++ }
         if ([string]$h.s -eq 'A') { $authBadCount++ }
     }
     $uptime = $null
