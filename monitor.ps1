@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -129,6 +129,7 @@ function New-MonitorState {
         overall            = 'UNKNOWN'
         overallSince       = $null
         platformSince      = $null
+        platformStatus     = ''
         platformExcludedSeconds = 0
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
@@ -156,7 +157,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformExcludedSeconds', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -1076,9 +1077,6 @@ function New-NotifyBody {
         $lines.Add('**建议**：先通知各班暂缓登录、避免反复刷新；恢复后会自动再发通知。')
         $lines.Add('')
     }
-    $lines.Add('**可转发给班级的文案**')
-    $lines.Add('')
-    $lines.Add('> ' + (Get-CopyText -State $State -Overall $Overall -Now $Now))
     return ($lines -join "`n")
 }
 
@@ -1504,9 +1502,10 @@ function Get-CombinedDisplay {
     }
 
     return [pscustomobject]@{
-        overall = $combined
-        since   = $since
-        lastOk  = $lastOk
+        overall        = $combined
+        platformStatus = $platformStatus
+        since          = $since
+        lastOk         = $lastOk
     }
 }
 
@@ -1564,35 +1563,82 @@ function Write-MonitorChangelog {
     try { [System.IO.File]::WriteAllText($script:P.Changelog, $html, [System.Text.UTF8Encoding]::new($false)) } catch { }
 }
 
+function Get-PlatformRunStartFromEvents {
+    # 从事件日志还原“当前平台状态”的起点（不受 24 小时历史窗口影响）
+    param($Events)
+    $arr = @($Events)
+    if ($arr.Count -eq 0) { return $null }
+    $relevant = New-Object System.Collections.Generic.List[object]
+    foreach ($e in $arr) {
+        $k = [string]$e.kind
+        $tx = [string]$e.text
+        $cls = $null
+        if ($k -eq 'SESSION_CHECK') {
+            if ($tx -like '*正常*') { $cls = 'OK' }
+            elseif ($tx -like '*登录会话已失效*' -or $tx -like '*需要重新双击*' -or $tx -like '*没见过的页面*' -or $tx -like '*检查工具异常*' -or $tx -like '*已忽略*') { $cls = $null }
+            else { $cls = 'P' }
+        } elseif ($k -eq 'SESSION_OK') { $cls = 'OK' }
+        elseif ($k -in @('SESSION_NOAUTH', 'SESSION_ERROR')) { $cls = 'P' }
+        elseif ($k -in @('SESSION_EXPIRED', 'SESSION_NOSESSION')) { $cls = $null }
+        if ($null -ne $cls) {
+            $dt = ConvertTo-DateTimeSafe $e.t
+            if ($null -eq $dt) {
+                try { $dt = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$e.t).LocalDateTime } catch { }
+            }
+            if ($null -ne $dt) { $relevant.Add([pscustomobject]@{ t = $dt; cls = $cls }) }
+        }
+    }
+    if ($relevant.Count -eq 0) { return $null }
+    $latest = [string]$relevant[$relevant.Count - 1].cls
+    $start = $relevant[$relevant.Count - 1].t
+    for ($i = $relevant.Count - 1; $i -ge 0; $i--) {
+        if ([string]$relevant[$i].cls -eq $latest) { $start = $relevant[$i].t } else { break }
+    }
+    return $start
+}
+
 function Update-PlatformRunStats {
-    # 平台连续正常/异常的起点 + 本轮累计的睡眠/关机空档
+    # 平台连续状态起点 + 本轮累计的睡眠/关机空档（以 state 为准，不受 24 小时历史窗口影响）
     param([datetime]$Now, $State, [string]$Overall, [datetime]$PrevCheck)
     $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $sess = Get-SessionDisplay
     $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
-    if ($null -eq $combined.since) {
-        $State.platformSince = $null
+    $currentStatus = [string]$combined.platformStatus
+    $prevStatus = [string]$State.platformStatus
+    $prevRun = ConvertTo-DateTimeSafe $State.platformSince
+
+    # 首次启用 / 旧状态没有记录平台状态：用事件日志还原真实起点，保留已累计空档
+    if ([string]::IsNullOrEmpty($prevStatus)) {
+        $evStart = Get-PlatformRunStartFromEvents -Events (Read-MonitorEvents -Max 200000)
+        if ($null -ne $evStart) { $State.platformSince = $evStart.ToString('o') }
+        elseif ($null -ne $combined.since) {
+            $State.platformSince = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combined.since).ToString('o')
+        }
+        if ($null -eq $State.PSObject.Properties['platformExcludedSeconds'] -or $null -eq $State.platformExcludedSeconds) {
+            $State.platformExcludedSeconds = 0
+        }
+        $State.platformStatus = $currentStatus
+        return
+    }
+
+    if ($null -eq $prevRun -or $prevStatus -ne $currentStatus) {
+        # 平台状态发生变化：新一轮从变化点重新开始，空档归零
+        $runStart = $Now
+        if ($null -ne $combined.since) { $runStart = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combined.since).LocalDateTime }
+        $State.platformSince = $runStart.ToString('o')
+        $State.platformStatus = $currentStatus
         $State.platformExcludedSeconds = 0
         return
     }
-    $sinceMs = [long]$combined.since
-    $runStart = [DateTimeOffset]::FromUnixTimeMilliseconds($sinceMs).LocalDateTime
-    $prevRun = ConvertTo-DateTimeSafe $State.platformSince
-    if ($null -eq $prevRun -or [math]::Abs(($prevRun - $runStart).TotalSeconds) -gt 120) {
-        # 新的一轮开始（或首次启用）：用现有历史初始化已排除空档
-        $info = Get-MonitoredTimeInfo -FromMs $sinceMs -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
-        $State.platformSince = $runStart.ToString('o')
-        $State.platformExcludedSeconds = [long]$info.excludedSeconds
-    } elseif ($null -ne $PrevCheck) {
+
+    if ($null -ne $PrevCheck) {
         $gapSec = [long](($Now - $PrevCheck).TotalSeconds)
-        if ($gapSec -ge 600 -and $PrevCheck -ge $runStart.AddSeconds(-60)) {
-            # 睡眠/关机期间没有检测记录，把这整段累计到本轮“未计时间”
+        if ($gapSec -ge 600 -and $PrevCheck -ge $prevRun.AddSeconds(-60)) {
             $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $gapSec
         }
     }
 }
-
 function Write-MonitorDashboard {
     param($State, [datetime]$Now, [string]$Overall)
     $intervalMinutes = [int](Get-CfgValue $script:Config 'intervalMinutes' 2)
@@ -1653,7 +1699,10 @@ function Write-MonitorDashboard {
     $sessionStale = ($null -ne $sessionAgeMin -and $sessionAgeMin -ge 10)
     $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -PlatformBad ([bool]$sessionInfo.platformBad) -Hist $hist -Events $State.events
     $overallSinceIso = ''
-    if ($null -ne $combinedInfo.since) {
+    $stateSinceIso = ConvertTo-DateTimeSafe $State.platformSince
+    if ($null -ne $stateSinceIso) {
+        $overallSinceIso = $stateSinceIso.ToString('o')
+    } elseif ($null -ne $combinedInfo.since) {
         $overallSinceIso = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).ToString('o')
     }
     $lastFullOkIso = ''
@@ -1662,18 +1711,21 @@ function Write-MonitorDashboard {
     }
     $overallActiveText = ''
     $overallExcludedText = ''
-    if ($null -ne $combinedInfo.since) {
+    $overallWallText = ''
+    $stateSince = ConvertTo-DateTimeSafe $State.platformSince
+    if ($null -ne $stateSince) {
         $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
-        $stateSince = ConvertTo-DateTimeSafe $State.platformSince
-        if ($null -ne $stateSince -and [math]::Abs(($stateSince - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds) -lt 120) {
-            $wallSec = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds)
-            $excludedSec = [long]$State.platformExcludedSeconds
-            $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
-        } else {
-            $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
-        }
-        $overallWallSec = [long][math]::Max(0, ($Now - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds)
-        $overallWallText = Format-DurationSeconds -Seconds $overallWallSec
+        $wallSec = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds)
+        $overallWallText = Format-DurationSeconds -Seconds $wallSec
+        $excludedSec = [long]$State.platformExcludedSeconds
+        $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
+    } elseif ($null -ne $combinedInfo.since) {
+        $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
+        $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
+    } else {
+        $timeInfo = [pscustomobject]@{ activeSeconds = [long]0; excludedSeconds = [long]0 }
+    }
+    if ($timeInfo.activeSeconds -gt 0 -or $timeInfo.excludedSeconds -gt 0) {
         $overallActiveText = Format-DurationSeconds -Seconds $timeInfo.activeSeconds
         if ($timeInfo.excludedSeconds -gt 60) {
             $overallExcludedText = Format-DurationSeconds -Seconds $timeInfo.excludedSeconds
@@ -1792,15 +1844,12 @@ function Write-MonitorStatusText {
         $sessionText = $sessionText + '（' + [string]$sessionInfo.detail + '）'
     }
     $lines.Add('登录后状态：' + $sessionText)
-    if ($null -ne $combinedInfo.since) {
-        $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime
-        $stateSince = ConvertTo-DateTimeSafe $State.platformSince
-        if ($null -ne $stateSince -and [math]::Abs(($stateSince - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds) -lt 120) {
-            $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds - [long]$State.platformExcludedSeconds); excludedSeconds = [long]$State.platformExcludedSeconds }
-        } else {
-            $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
-        }
+    $statusSince = ConvertTo-DateTimeSafe $State.platformSince
+    if ($null -ne $statusSince) {
+        $since = $statusSince
+        $excludedSec = [long]$State.platformExcludedSeconds
         $wallSec = [long][math]::Max(0, ($Now - $since).TotalSeconds)
+        $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
         $durationText = '（平台连续正常 ' + (Format-DurationSeconds -Seconds $wallSec) + '；实际监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
         if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
         $durationText += '）'
@@ -1833,9 +1882,6 @@ function Write-MonitorStatusText {
         }
         $lines.Add(('[{0}] {1}{2}' -f $label, $t.name, $extra))
     }
-    $lines.Add('')
-    $lines.Add('转发文案：')
-    $lines.Add((Get-CopyText -State $State -Overall $Overall -Now $Now))
     [System.IO.File]::WriteAllText($script:P.StatusTxt, ($lines -join [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -1943,17 +1989,7 @@ function Invoke-SessionMonitor {
         if (-not [string]::IsNullOrEmpty([string]$res.href)) {
             $lines.Add('**最终页面**：' + [string]$res.href)
         }
-        if ($status -eq 'NOAUTH') {
-            $lines.Add('')
-            $lines.Add('**可转发给班级的文案**')
-            $lines.Add('')
-            $lines.Add('> 【平台状态通知】山西省教育公共服务平台登录后提示“账号未被授权访问本应用”，暂时无法填报。请各班同学先不要反复尝试，等恢复后我会第一时间通知。— 校宣传部技术组 ' + $Now.ToString('M月d日 HH:mm'))
-        } elseif ($status -eq 'ERROR') {
-            $lines.Add('')
-            $lines.Add('**可转发给班级的文案**')
-            $lines.Add('')
-            $lines.Add('> 【平台状态通知】山西省教育公共服务平台登录后访问“高中综评入口”报错，暂时无法填报。请各班同学先不要反复尝试，等恢复后我会第一时间通知。— 校宣传部技术组 ' + $Now.ToString('M月d日 HH:mm'))
-        } elseif ($status -eq 'EXPIRED') {
+        if ($status -eq 'EXPIRED') {
             $lines.Add('')
             $lines.Add('（这是监测用的登录会话过期，不是平台故障；双击“更新登录会话.cmd”重新登录即可。）')
         }
