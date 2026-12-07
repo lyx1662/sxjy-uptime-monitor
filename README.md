@@ -49,44 +49,114 @@
 
 ## 🚀 快速开始
 
-### 1. 准备环境
+> 适用环境：Windows 10 / 11，普通用户权限即可。首次部署大约 10 分钟。
 
-| 依赖 | 说明 |
-| --- | --- |
-| Windows 10 / 11 | 本程序为 Windows 本地监测 |
-| **PowerShell 7** | `winget install --id Microsoft.PowerShell -e` |
-| **Google Chrome** | 默认安装即可 |
-| **Node.js LTS** | `winget install --id OpenJS.NodeJS.LTS -e` |
+### 1. 安装依赖
 
-### 2. 配置
+| 依赖 | 版本要求 | 安装方式 |
+| --- | --- | --- |
+| PowerShell | 7.x | `winget install --id Microsoft.PowerShell -e` |
+| Google Chrome | 最新稳定版 | `winget install --id Google.Chrome -e`，或到官网下载安装 |
+| Node.js | LTS（18 及以上） | `winget install --id OpenJS.NodeJS.LTS -e` |
+
+安装完成后**重新打开一个终端**，确认环境：
 
 ```powershell
-# 复制配置模板
-Copy-Item config.example.json config.json
+pwsh -v
+node -v
 ```
 
-用记事本打开 `config.json`：
+- `pwsh` 应输出 `7.x`；
+- `node` 应输出 `v18` / `v20` / `v22` 等 LTS 版本号。
 
-- `serverChan.sendKey`：你自己的 [Server酱](https://sct.ftqq.com/) SendKey；
-- `email.enabled`：想用邮件兜底就改成 `true`，填自己的 QQ 邮箱和 16 位授权码；
-- 其他保持默认即可。
+> 如果电脑禁止 `winget`，也可以去官网手动安装 [PowerShell 7](https://github.com/PowerShell/PowerShell/releases)、[Chrome](https://www.google.com/chrome/)、[Node.js LTS](https://nodejs.org/)。
+> 项目会自动在常见路径查找 Chrome，安装在默认位置即可。
 
-### 3. 登录一次（保存登录态）
+### 2. 获取项目
+
+**方式一：下载 ZIP（推荐给第一次使用的同学）**
+
+1. 打开仓库首页；
+2. 点绿色 **`Code`** 按钮 → **`Download ZIP`**；
+3. 解压到固定目录，例如 `D:\sxjy-monitor`。
+
+**方式二：Git 克隆（适合已安装 Git 的用户）**
+
+```powershell
+git clone https://github.com/lyx1662/sxjy-uptime-monitor.git
+cd sxjy-uptime-monitor
+```
+
+> 建议使用英文路径（如 `D:\sxjy-monitor`）。中文路径通常也能运行，但英文路径遇到权限、编码问题的概率更低。
+
+### 3. 生成并填写配置
+
+在项目目录打开 PowerShell，执行：
+
+```powershell
+Copy-Item config.example.json config.json
+notepad config.json
+```
+
+需要关注的字段：
+
+| 字段 | 是否必填 | 说明 |
+| --- | --- | --- |
+| `serverChan.sendKey` | 建议填写 | 微信通知。到 [Server酱](https://sct.ftqq.com/) 注册 → 微信扫码绑定 → 复制 SendKey 填入 |
+| `email.enabled` | 可选 | 邮件兜底。改成 `true` 后填写 QQ 邮箱、16 位 SMTP 授权码和收件邮箱 |
+| `notify.localToast` | 可选 | 本机右下角弹窗，默认开启，一般不用改 |
+
+其余字段保持默认即可。
+
+> ⚠️ `config.json` 里包含通知密钥，只保存在本机。仓库已通过 `.gitignore` 排除该文件，请勿上传或截图外发。
+
+### 4. 登录一次，保存登录态（关键步骤）
 
 1. 双击 **`更新登录会话.cmd`**；
-2. 在弹出来的独立 Chrome 窗口里正常登录；
-3. 进入综评后回到命令行按回车，程序自动保存并关闭窗口。
+2. 会弹出一个独立的 Chrome 窗口（不影响你平时用的浏览器）；
+3. 正常登录平台，确认能看到右上角自己的名字；
+4. 回到命令行按回车；
+5. 程序会自动抓取登录 Cookie / 本地令牌，并做一次自检：
+   - 显示 **`登录态自检：正常`** → 成功；
+   - 显示 **`登录态自检：异常`** → 按提示重新运行一次，或检查账号能否正常进入综评。
 
-### 4. 安装计划任务
+> 这一步只需在**首次部署**时做一次；以后收到“登录会话失效”通知时，再运行一次即可。
 
-双击 **`安装计划任务.cmd`**，看到“计划任务已注册”即可，之后每 2 分钟自动检测、隐藏运行。
+### 5. 安装自动监测
 
-### 5. 看看板
+双击 **`安装计划任务.cmd`**，看到“计划任务已注册”即可。
 
-双击 **`打开看板.cmd`** 即可。
+- 之后每 **2 分钟**自动检测一次；
+- 任务在后台隐藏运行，不需要一直开着命令行窗口；
+- 可以在 Windows「任务计划程序」中看到名为 `SXJY-Monitor` 的任务。
+
+### 6. 验证并打开看板
+
+1. 双击 **`立即检测.cmd`**，确认整体状态和各监测点正常；
+2. 双击 **`打开看板.cmd`**，浏览器会打开生成的看板；
+3. 可选：双击 **`测试通知.cmd`**，确认微信 / 邮件通道可用。
+
+### 7. 日常使用
+
+- 看板每 30 秒自动刷新，支持深色 / 浅色主题；
+- 收到“登录会话失效”推送时，重新运行一次 `更新登录会话.cmd`；
+- 不要删除 `browser-profile`、`state`、`logs` 目录，否则登录态和历史数据会丢失；
+- 想停止监测时，双击 `卸载计划任务.cmd`。
+
+### 8. 部署常见问题
+
+| 现象 | 排查方法 |
+| --- | --- |
+| 提示 `pwsh` 不是内部或外部命令 | 安装 PowerShell 7，并重新打开终端 |
+| 提示 `node` 不是内部或外部命令 | 安装 Node.js LTS，并重新打开终端 |
+| 更新登录会话窗口打不开 / 提示配置被占用 | 等后台登录态检查结束后重试，或重启电脑后再试 |
+| 登录后自检异常 | 确认账号能正常进入综评；检查网络 / 代理；重新运行一次 |
+| 计划任务没有自动运行 | 打开「任务计划程序」查看 `SXJY-Monitor`；重新双击安装脚本 |
+| 微信收不到通知 | 运行 `测试通知.cmd`；检查 Server酱 SendKey 和额度 |
+| 看板打不开 | 先运行一次 `立即检测.cmd` 生成 `dashboard.html`，再双击 `打开看板.cmd` |
+| 系统代理导致检测异常 | 尝试暂时关闭代理，或在代理软件中放行 `sxsjyggfw.cn` / `zhszpj.sxsjyggfw.cn` |
 
 ---
-
 ## ⚙️ 常用命令
 
 | 文件 | 作用 |
