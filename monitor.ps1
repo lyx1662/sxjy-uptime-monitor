@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1471,11 +1471,17 @@ function Get-SessionDisplay {
 }
 
 function Get-CombinedDisplay {
-    param([string]$HttpOverall, [bool]$SessionBad, $Hist, $Events)
-    # 综合状态：网站故障=DOWN；网站正常但登录后异常=DEGRADED；都正常=UP
+    param([string]$HttpOverall, [bool]$SessionBad, [bool]$PlatformBad, $Hist, $Events)
+    # 顶部显示用：网站故障=DOWN；登录态异常（平台侧或本机侧）=DEGRADED；都正常=UP
     $combined = 'UP'
     if ($HttpOverall -eq 'DOWN') { $combined = 'DOWN' }
     elseif ($SessionBad) { $combined = 'DEGRADED' }
+
+    # “当前状态已持续 / 最近一次完全正常”只看官方平台状态：网站 + 平台侧登录异常；
+    # 本机会话失效（s=L）不算平台异常，不重置计时。
+    $platformStatus = 'UP'
+    if ($HttpOverall -eq 'DOWN') { $platformStatus = 'DOWN' }
+    elseif ($PlatformBad) { $platformStatus = 'DEGRADED' }
 
     $history = @($Hist)
     $since = $null
@@ -1485,43 +1491,13 @@ function Get-CombinedDisplay {
             $h = $history[$i]
             $c = 'UP'
             if ([string]$h.o -eq 'D') { $c = 'DOWN' }
-            elseif ([string]$h.s -in @('A', 'P', 'L')) { $c = 'DEGRADED' }
-            if ($c -eq $combined) { $since = $h.t } else { break }
+            elseif ([string]$h.s -in @('A', 'P')) { $c = 'DEGRADED' }
+            # L（本机会话失效）按平台正常算，不打断持续时间
+            if ($c -eq $platformStatus) { $since = $h.t } else { break }
         }
         for ($i = $history.Count - 1; $i -ge 0; $i--) {
             $h = $history[$i]
-            if ([string]$h.o -eq 'U' -and [string]$h.s -notin @('A','P','L')) { $lastOk = $h.t; break }
-        }
-    }
-
-    # 登录后异常的开始时间，用事件日志校准（比 2 分钟采样的历史更贴近真实时间）
-    $eventSince = $null
-    if ($combined -eq 'DEGRADED' -and $null -ne $Events) {
-        $arr = @($Events)
-        $lastOkIdx = -1
-        for ($i = $arr.Count - 1; $i -ge 0; $i--) {
-            $k = [string]$arr[$i].kind
-            $tx = [string]$arr[$i].text
-            if ($k -eq 'SESSION_OK' -or ($k -eq 'SESSION_CHECK' -and $tx -like '*正常*')) { $lastOkIdx = $i; break }
-        }
-        for ($i = $lastOkIdx + 1; $i -lt $arr.Count; $i++) {
-            $k = [string]$arr[$i].kind
-            $tx = [string]$arr[$i].text
-            if ($k -match '^SESSION_(NOAUTH|ERROR|EXPIRED|NOSESSION)$' -or ($k -match '^SESSION_CHECK$' -and $tx -notlike '*正常*')) {
-                $dt = ConvertTo-DateTimeSafe $arr[$i].t
-                if ($null -ne $dt) { $eventSince = [DateTimeOffset]::new($dt).ToUnixTimeMilliseconds() }
-                break
-            }
-        }
-        if ($null -ne $eventSince) {
-            $since = $eventSince
-            # 最近一次完全正常 = 这个时间点之前、最后一条网站+登录态都正常的记录
-            if ($history.Count -gt 0) {
-                for ($i = $history.Count - 1; $i -ge 0; $i--) {
-                    $h = $history[$i]
-                    if ([long]$h.t -lt [long]$eventSince -and [string]$h.o -eq 'U' -and [string]$h.s -notin @('A','P','L')) { $lastOk = $h.t; break }
-                }
-            }
+            if ([string]$h.o -eq 'U' -and [string]$h.s -notin @('A', 'P')) { $lastOk = $h.t; break }
         }
     }
 
@@ -1602,7 +1578,7 @@ function Write-MonitorDashboard {
     $sessionDt = ConvertTo-DateTimeSafe $sessionInfo.lastCheck
     if ($null -ne $sessionDt) { $sessionAgeMin = [int][math]::Round(($Now - $sessionDt).TotalMinutes, 0) }
     $sessionStale = ($null -ne $sessionAgeMin -and $sessionAgeMin -ge 10)
-    $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -Hist $hist -Events $State.events
+    $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -PlatformBad ([bool]$sessionInfo.platformBad) -Hist $hist -Events $State.events
     $overallSinceIso = ''
     if ($null -ne $combinedInfo.since) {
         $overallSinceIso = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).ToString('o')
@@ -1710,7 +1686,7 @@ function Write-MonitorStatusText {
     $sessionInfo = Get-SessionDisplay
     $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
     $hist = @(Read-MonitorHistory -Hours $historyHours)
-    $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -Hist $hist -Events $State.events
+    $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -PlatformBad ([bool]$sessionInfo.platformBad) -Hist $hist -Events $State.events
     $overallText = '正常'
     if ($combinedInfo.overall -eq 'DOWN') { $overallText = '异常' }
     elseif ($combinedInfo.overall -eq 'DEGRADED') { $overallText = '网站正常，但登录后访问综评应用异常' }
