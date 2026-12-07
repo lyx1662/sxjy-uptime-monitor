@@ -234,6 +234,16 @@ sxjy-monitor\
 
 ---
 
+
+## 💖 赞助支持
+
+如果这个项目帮到了你，欢迎扫码支持一下喵～金额随意，感谢每一份心意；赞助会用于后续维护和更新这个项目。
+
+<div align="center">
+
+<img src="docs/wechat-reward.png" alt="微信赞赏码" width="280">
+
+</div>
 ## 📄 许可证
 
 本项目基于 [MIT License](LICENSE) 开源，欢迎 star ⭐ 和 PR。
