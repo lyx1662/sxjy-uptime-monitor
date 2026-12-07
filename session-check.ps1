@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     登录态检查：用已登录的独立 Chrome 配置，模拟“点高中综评专用入口”，
     看最终是进入应用、被扔到“未授权”页、还是掉登录。
@@ -111,6 +111,10 @@ try {
 
 $href = [string]$page.href
 $text = [string]$page.text
+
+if ([string]::IsNullOrWhiteSpace($href) -or $href -eq 'about:blank' -or [string]::IsNullOrWhiteSpace($text)) {
+    Write-Out -Status 'ERROR' -Detail 'Chrome 页面没有加载出来（工具问题，未计入平台状态）。' -Href $href -ExitCode 4
+}
 
 if ($href -match 'accountInfoNoAuth' -or $text -match '未被授权') {
     Write-Out -Status 'NOAUTH' -Detail '平台把登录后的请求扔到了“该账号未被授权访问本应用”页面。' -Href $href -ExitCode 3

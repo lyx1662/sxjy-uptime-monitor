@@ -139,6 +139,14 @@ async function main() {
       const list = await getJson(`http://127.0.0.1:${port}/json/list`);
       const target = (list || []).find((t) => t.id === targetId);
       if (target && target.url) lastUrl = target.url;
+      // 偶尔 Chrome 新建标签页后停在 about:blank，主动导航一次兜底
+      if ((!lastUrl || lastUrl === 'about:blank') && i === 6 && target && target.webSocketDebuggerUrl) {
+        try {
+          const page = await connect(target.webSocketDebuggerUrl);
+          await page.send('Page.navigate', { url: YHS_INDEX });
+          page.ws.close();
+        } catch (e) { }
+      }
       if (lastUrl && FINAL_PATTERNS.test(lastUrl)) { done = true; }
       if (lastUrl && lastUrl.indexOf('zhszpj.sxsjyggfw.cn/zhszpj/web/index/yhIndex') >= 0) {
         yhHits++;

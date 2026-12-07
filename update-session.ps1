@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     更新登录会话（简化版）：
     1) 用独立 Chrome 配置打开平台登录页
@@ -27,11 +27,11 @@ if (-not $chrome) { Write-Host '没有找到 Chrome 或 Edge，请先安装 Chro
 
 # 如果后台正在做登录态检查，等它结束再打开浏览器，避免 Chrome 配置被占用
 $lockPath = Join-Path $root 'state\session-check.lock'
+$sessionLock = $null
 $deadline = (Get-Date).AddSeconds(120)
 while ((Get-Date) -lt $deadline) {
     try {
-        $fs = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-        $fs.Close()
+        $sessionLock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
         break
     } catch {
         Write-Host '后台正在检查登录态，稍等一下…' -ForegroundColor Yellow
@@ -88,6 +88,7 @@ try {
             Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) } |
             ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
     } catch { }
+    if ($null -ne $sessionLock) { try { $sessionLock.Dispose() } catch { } }
 }
 
 Write-Host ''

@@ -1808,7 +1808,7 @@ function Invoke-SessionMonitor {
                 $line = [string](@($raw)[-1])
                 try { $res = $line | ConvertFrom-Json } catch { $res = $null }
             }
-            $toolErr = ($null -eq $res) -or ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来')
+            $toolErr = ($null -eq $res) -or ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')
             if (-not $toolErr) { break }
             if ($attempt -lt 2) { Start-Sleep -Seconds 5 }
         }
@@ -1818,7 +1818,7 @@ function Invoke-SessionMonitor {
     }
 
     $status = [string]$res.status
-    if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来')) {
+    if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')) {
         # 检测工具自身的问题，不当作平台故障：只记录，不报警
         $ss.lastCheck = $Now.ToString('o')
         try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
