@@ -264,7 +264,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   $('lastCheck').textContent = fmt(D.lastCheck);
   $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
   if (D.overallSince) {
-    $('overallSince').textContent = D.overallWallText || D.overallActiveText || dur(D.overallSince);
+    $('overallSince').textContent = dur(D.overallSince);
     var sub = '自 ' + fmtShort(D.overallSince) + ' 起 · 实际监测 ' + (D.overallActiveText || '—');
     if (D.overallExcludedText) { sub += '（睡眠/关机 ' + D.overallExcludedText + ' 未计）'; }
     $('overallSinceS').textContent = sub;
@@ -596,7 +596,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
     }
     if ($('overallSince')) {
-      $('overallSince').textContent = D.overallWallText || D.overallActiveText || (D.overallSince ? dur(D.overallSince) : '—');
+      $('overallSince').textContent = D.overallSince ? dur(D.overallSince) : (D.overallWallText || '—');
     }
   }
   tickLive();
