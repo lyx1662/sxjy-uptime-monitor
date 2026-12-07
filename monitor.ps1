@@ -241,6 +241,110 @@ function Add-MonitorHistoryRecord {
     } catch { }
 }
 
+function Repair-MonitorHistoryMarks {
+    # 旧版本把所有登录异常都记成 A，无法区分“平台登录后异常”和“本机会话失效”。
+    # 这里用 events.jsonl 里的 SESSION_CHECK/NOTIFY 记录做一次性迁移：A -> P 或 L。
+    $flag = Join-Path $script:P.StateDir 'history-marks-v2.flag'
+    if (Test-Path -LiteralPath $flag) { return }
+    $histFile = $script:P.History
+    if (-not (Test-Path -LiteralPath $histFile)) { return }
+    $lines = @()
+    try { $lines = [System.IO.File]::ReadAllLines($histFile, [System.Text.Encoding]::UTF8) } catch { return }
+    if ($lines.Count -eq 0) { return }
+
+    # 收集登录态事件，按时间排序，并归类 P（平台侧）/ L（本机侧）/ OK
+    $sessionEvents = New-Object System.Collections.Generic.List[object]
+    foreach ($e in @(Read-MonitorEvents -Max 200000)) {
+        $kind = [string]$e.kind
+        $text = [string]$e.text
+        $cls = $null
+        if ($kind -eq 'SESSION_CHECK') {
+            if ($text -like '*正常*') { $cls = 'OK' }
+            elseif ($text -like '*登录会话已失效*' -or $text -like '*需要重新双击*') { $cls = 'L' }
+            else { $cls = 'P' }
+        } elseif ($kind -eq 'SESSION_OK') { $cls = 'OK' }
+        elseif ($kind -eq 'SESSION_EXPIRED' -or $kind -eq 'SESSION_NOSESSION') { $cls = 'L' }
+        elseif ($kind -eq 'SESSION_NOAUTH' -or $kind -eq 'SESSION_ERROR') { $cls = 'P' }
+        elseif ($kind -eq 'NOTIFY') {
+            if ($text -like '*登录会话失效*' -or $text -like '*请更新*') { $cls = 'L' }
+            elseif ($text -like '*已恢复正常*') { $cls = 'OK' }
+            elseif ($text -like '*登录态检测异常*' -or $text -like '*未授权*' -or $text -like '*nginx*') { $cls = 'P' }
+        }
+        if ($null -ne $cls) { $sessionEvents.Add([pscustomobject]@{ t = [long]$e.t; cls = $cls }) }
+    }
+    $ev = @($sessionEvents | Sort-Object t)
+
+    $changed = 0
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $lines) {
+        $text = $line.Trim()
+        if ($text -eq '') { continue }
+        try { $o = $text | ConvertFrom-Json } catch { $out.Add($text); continue }
+        $ms = [long]0
+        try { $ms = [long]$o.t } catch { }
+        $mark = ''
+        if ($null -ne $o.PSObject.Properties['s']) { $mark = [string]$o.s }
+        if (($mark -eq 'A' -or $mark -eq '') -and [string]$o.o -ne '?' -and $ms -gt 0 -and $ev.Count -gt 0) {
+            $best = $null
+            foreach ($x in $ev) {
+                if ($x.t -le ($ms + 180000) -and $x.t -ge ($ms - 1200000)) { $best = $x } else { if ($x.t -gt ($ms + 180000)) { break } }
+            }
+            if ($null -ne $best) {
+                if ($best.cls -eq 'P') { $mark = 'P' }
+                elseif ($best.cls -eq 'L') { $mark = 'L' }
+                elseif ($best.cls -eq 'OK' -and $mark -eq 'A') { $mark = 'O' }
+                $changed++
+            }
+        }
+        $out.Add('{"t":' + $ms + ',"o":"' + [string]$o.o + '"' + $(if ($mark -ne '') { ',"s":"' + $mark + '"' } else { '' }) + '}')
+    }
+    if ($changed -gt 0) {
+        try {
+            $tmp = $histFile + '.tmp'
+            [System.IO.File]::WriteAllLines($tmp, $out.ToArray(), [System.Text.UTF8Encoding]::new($false))
+            Move-Item -LiteralPath $tmp -Destination $histFile -Force
+        } catch { }
+    }
+    # 用迁移后的历史重建这些天的每日统计（保证 P/L 口径正确）
+    if ($changed -gt 0) {
+        try {
+            $dailyFile = Join-Path $script:P.StateDir 'daily.jsonl'
+            $dayMap = @{}
+            if (Test-Path -LiteralPath $dailyFile) {
+                foreach ($dl in [System.IO.File]::ReadAllLines($dailyFile, [System.Text.Encoding]::UTF8)) {
+                    $dtxt = $dl.Trim()
+                    if ($dtxt -eq '') { continue }
+                    try { $do = $dtxt | ConvertFrom-Json } catch { continue }
+                    $dd = [string]$do.d
+                    if ($dd -eq '') { continue }
+                    $dayMap[$dd] = $do
+                }
+            }
+            $calc = @{}
+            foreach ($line in $out) {
+                $txt = $line.Trim()
+                if ($txt -eq '') { continue }
+                try { $o = $txt | ConvertFrom-Json } catch { continue }
+                $ms = [long]0
+                try { $ms = [long]$o.t } catch { }
+                if ($ms -le 0) { continue }
+                $dd = [DateTimeOffset]::FromUnixTimeMilliseconds($ms).LocalDateTime.ToString('yyyy-MM-dd')
+                if (-not $calc.ContainsKey($dd)) { $calc[$dd] = [pscustomobject]@{ d = $dd; n = 0; u = 0; h = 0; a = 0; x = 0 } }
+                $e = $calc[$dd]
+                $mark = [string]$o.s
+                $e.n = $e.n + 1
+                if ([string]$o.o -eq 'U' -and $mark -ne 'P') { $e.u = $e.u + 1 }
+                if ([string]$o.o -eq 'D') { $e.h = $e.h + 1 }
+                if ($mark -eq 'P') { $e.a = $e.a + 1 }
+                elseif ($mark -eq 'L' -or $mark -eq 'A') { $e.x = $e.x + 1 }
+            }
+            foreach ($dd in $calc.Keys) { $dayMap[$dd] = $calc[$dd] }
+            $outLines = @($dayMap.Values | Sort-Object d | ForEach-Object { $_ | ConvertTo-Json -Compress })
+            [System.IO.File]::WriteAllLines($dailyFile, $outLines, [System.Text.UTF8Encoding]::new($false))
+        } catch { }
+    }
+    try { [System.IO.File]::WriteAllText($flag, (Get-Date).ToString('o'), [System.Text.UTF8Encoding]::new($false)) } catch { }
+}
 function Initialize-MonitorHistory {
     param($State)
     if (Test-Path -LiteralPath $script:P.History) { return }
@@ -1381,12 +1485,12 @@ function Get-CombinedDisplay {
             $h = $history[$i]
             $c = 'UP'
             if ([string]$h.o -eq 'D') { $c = 'DOWN' }
-            elseif ([string]$h.s -eq 'A') { $c = 'DEGRADED' }
+            elseif ([string]$h.s -in @('A', 'P', 'L')) { $c = 'DEGRADED' }
             if ($c -eq $combined) { $since = $h.t } else { break }
         }
         for ($i = $history.Count - 1; $i -ge 0; $i--) {
             $h = $history[$i]
-            if ([string]$h.o -eq 'U' -and [string]$h.s -ne 'A') { $lastOk = $h.t; break }
+            if ([string]$h.o -eq 'U' -and [string]$h.s -notin @('A','P','L')) { $lastOk = $h.t; break }
         }
     }
 
@@ -1415,7 +1519,7 @@ function Get-CombinedDisplay {
             if ($history.Count -gt 0) {
                 for ($i = $history.Count - 1; $i -ge 0; $i--) {
                     $h = $history[$i]
-                    if ([long]$h.t -lt [long]$eventSince -and [string]$h.o -eq 'U' -and [string]$h.s -ne 'A') { $lastOk = $h.t; break }
+                    if ([long]$h.t -lt [long]$eventSince -and [string]$h.o -eq 'U' -and [string]$h.s -notin @('A','P','L')) { $lastOk = $h.t; break }
                 }
             }
         }
@@ -1801,6 +1905,7 @@ function Invoke-CheckCycle {
     $now = Get-Date
     $state = Read-MonitorState
     Initialize-MonitorHistory -State $state
+    Repair-MonitorHistoryMarks
     Initialize-MonitorEvents
     $targets = @($script:Config.targets)
     $timeout = [int](Get-CfgValue $script:Config 'timeoutSeconds' 15)
