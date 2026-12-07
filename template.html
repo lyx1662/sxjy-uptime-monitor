@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>山西省教育公共服务平台 · 可用性监测</title>
+<script>
+  (function () {
+    var KEY = 'sxjy-theme';
+    var t = null;
+    try { t = localStorage.getItem(KEY); } catch (e) { }
+    if (!t) { try { t = new URLSearchParams(location.search).get('theme'); } catch (e) { } }
+    if (!t && window.matchMedia) { t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
+    if (t !== 'dark' && t !== 'light') { t = 'light'; }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --line:#e6ecf5; --text:#1f2d3d; --muted:#7b8aa0;
+    --blue:#2563eb; --green:#16a34a; --red:#dc2626; --yellow:#d97706; --gray:#94a3b8;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:1040px;margin:0 auto;padding:24px 16px 48px;}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;}
+  h1{font-size:20px;margin:0 0 6px;}
+  .sub{color:var(--muted);font-size:13px;margin:0;line-height:1.7;}
+  .pill{font-size:16px;font-weight:700;padding:12px 22px;border-radius:999px;color:#fff;background:var(--gray);white-space:nowrap;}
+  .pill.up{background:var(--green);}
+  .pill.down{background:var(--red);}
+  .pill.unknown{background:var(--yellow);}
+  .warn{background:#fff7e6;border:1px solid #ffd591;color:#ad6800;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;line-height:1.7;}
+  .hidden{display:none;}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:16px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;}
+  .card .k{color:var(--muted);font-size:12px;margin-bottom:6px;}
+  .card .v{font-size:20px;font-weight:700;}
+  .card .s{color:var(--muted);font-size:12px;margin-top:4px;}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
+  .panel h2{font-size:15px;margin:0 0 12px;}
+  table{width:100%;border-collapse:collapse;font-size:14px;}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);}
+  th{color:var(--muted);font-weight:600;font-size:12px;}
+  tr:last-child td{border-bottom:none;}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--gray);vertical-align:1px;}
+  .dot.up{background:var(--green);} .dot.down{background:var(--red);} .dot.unknown{background:var(--yellow);}
+  .muted{color:var(--muted);}
+  .timeline{display:flex;gap:3px;margin:10px 0 6px;align-items:flex-end;}
+  .tl{flex:1;border-radius:4px;background:#e4eaf3;height:32px;}
+  .tl.p100{background:var(--green);} .tl.p50{background:var(--yellow);} .tl.p0{background:var(--red);}
+  .tl.empty{background:#e9eef6;}
+  .legend{color:var(--muted);font-size:12px;display:flex;gap:16px;flex-wrap:wrap;}
+  .cal-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .cal-btn{background:transparent;border:1px solid var(--line);border-radius:8px;color:var(--text);cursor:pointer;padding:4px 10px;font-size:14px;}
+  .mall{display:flex;justify-content:center;align-items:flex-end;gap:4px;height:46px;padding-top:4px;}
+  .mbar{flex:0 0 14px;height:100%;border-radius:3px;background:var(--green);}
+  .mbar.mwarn{background:var(--yellow);}
+  .mbar.mbad{background:var(--red);}
+  .mbar.mnone{background:var(--line);opacity:.7;}
+  .mbar.mfuture{background:var(--line);opacity:.3;}
+  .events-scroll{max-height:560px;overflow-y:auto;padding-right:6px;}
+  .events{list-style:none;margin:0;padding:0;font-size:13px;}
+  .events li{padding:8px 0;border-bottom:1px dashed var(--line);line-height:1.6;}
+  .events li:last-child{border-bottom:none;}
+  .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;margin-right:6px;background:#eef2f9;color:#4a5b73;}
+  .tag.down{background:#fdecec;color:#b91c1c;} .tag.up{background:#e9f8ef;color:#15803d;} .tag.flap{background:#fff4e0;color:#b45309;}
+  textarea{width:100%;min-height:96px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.7;color:#33445c;background:#fbfcfe;resize:vertical;font-family:inherit;}
+  .row{display:flex;gap:12px;flex-wrap:wrap;}
+  .row > div{flex:1;min-width:280px;}
+  .btn{display:inline-block;margin-top:8px;background:var(--blue);color:#fff;border:none;border-radius:9px;padding:9px 18px;font-size:13px;cursor:pointer;}
+  .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);}
+  .btn:active{opacity:.8;}
+  footer{color:var(--muted);font-size:12px;line-height:1.9;margin-top:18px;}
+  code{background:#eef2f9;padding:1px 6px;border-radius:5px;}
+  .header-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+  .theme-btn{display:inline-block;text-decoration:none;background:transparent;border:1px solid var(--line);color:var(--text);border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer;}
+  .theme-btn:hover{background:var(--line);}
+  .warn-auth{background:#fff2f0;border-color:#ffccc7;color:#a8071a;}
+  html[data-theme="dark"]{
+    color-scheme: dark;
+    --bg:#0b1220; --card:#141d2e; --line:#2a3850; --text:#e5edf7; --muted:#93a4bd;
+    --blue:#60a5fa; --green:#4ade80; --red:#f87171; --yellow:#fbbf24; --gray:#64748b;
+  }
+  html[data-theme="dark"] body{background:var(--bg);color:var(--text);}
+  html[data-theme="dark"] .warn{background:#3a2d14;border-color:#7a5b16;color:#fbbf24;}
+  html[data-theme="dark"] .warn-auth{background:#3b1a1a;border-color:#7f1d1d;color:#fca5a5;}
+  html[data-theme="dark"] .tl{background:#2a3850;}
+  html[data-theme="dark"] .tl.empty{background:#22304a;}
+  html[data-theme="dark"] .tl.p100{background:var(--green);}
+  html[data-theme="dark"] .tl.p50{background:var(--yellow);}
+  html[data-theme="dark"] .tl.p0{background:var(--red);}
+  html[data-theme="dark"] textarea{background:#0b1220;color:#e5edf7;border-color:#2a3850;}
+  html[data-theme="dark"] code{background:#2a3850;color:#e5edf7;}
+  html[data-theme="dark"] .tag{background:#2a3850;color:#cbd5e1;}
+  html[data-theme="dark"] .tag.down{background:#4c1d1d;color:#fca5a5;}
+  html[data-theme="dark"] .tag.up{background:#14351f;color:#86efac;}
+  html[data-theme="dark"] .tag.flap{background:#4a2c0a;color:#fcd34d;}
+  @media (max-width:640px){ .pill{font-size:14px;padding:9px 16px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>山西省教育公共服务平台 · 可用性监测</h1>
+      <p class="sub">大肥鱼搭建 · 每 <span id="interval">2</span> 分钟自动检测 · 本页每 30 秒自动刷新 · 当前时间 <span id="liveClock">--:--:--</span></p>
+      <p class="sub" id="versionLine" style="margin-top:4px;"></p>
+    </div>
+    <div class="header-right">
+      <div id="overallPill" class="pill unknown">检测中</div>
+      <a class="theme-btn" href="changelog.html" target="_blank" title="查看版本更新日志">📜 更新日志</a>
+      <button id="themeToggle" class="theme-btn" title="切换深色/浅色模式">🌙 深色模式</button>
+    </div>
+  </header>
+
+  <div id="authWarn" class="warn warn-auth hidden">
+    ⚠️ 网站各监测点正常，但登录后访问“高中综评入口”异常：<span id="authWarnDetail"></span>
+  </div>
+  <div id="warn" class="warn hidden">
+    ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
+    打开 <code>config.json</code> 填入 sendKey 后，运行一次 <code>test-notify.ps1</code> 即可打通喵。
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">最近一次检测</div><div class="v" id="lastCheck">—</div><div class="s" id="lastCheckAgo">—</div></div>
+    <div class="card"><div class="k">当前状态已持续</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
+    <div class="card"><div class="k">最近 24 小时可用率</div><div class="v" id="uptime">—</div><div class="s" id="uptimeS">—</div></div>
+    <div class="card"><div class="k">最近一次正常</div><div class="v" id="lastSuccess">—</div><div class="s">网站和登录态都正常的时间</div></div>
+    <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div></div>
+  </div>
+
+  <section class="panel">
+    <h2>各监测点</h2>
+    <table>
+      <thead><tr><th>监测点</th><th>状态</th><th>HTTP</th><th>耗时</th><th>最近一次</th></tr></thead>
+      <tbody id="targetsBody"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>最近 24 小时整体情况（每格 = 1 小时）</h2>
+    <div class="timeline" id="timeline"></div>
+    <div class="legend">
+      <span><span class="dot up"></span>全部正常</span>
+      <span><span class="dot unknown"></span>部分异常/抖动</span>
+      <span><span class="dot down"></span>异常</span>
+      <span><span class="dot" style="background:#e9eef6"></span>无数据（不等于故障）</span>
+    </div>
+    <div class="muted" id="tlNote" style="font-size:12px;margin-top:6px;"></div>
+  </section>
+
+  <section class="panel">
+    <h2>月度可用性（每格 = 1 天）</h2>
+    <div class="cal-toolbar">
+      <button class="cal-btn" id="calPrev" title="上个月">‹</button>
+      <span id="calMonth" style="font-size:14px;"></span>
+      <button class="cal-btn" id="calNext" title="下个月">›</button>
+      <span id="calUptime" class="muted" style="margin-left:auto;font-size:13px;"></span>
+    </div>
+    <div class="mall" id="calGrid"></div>
+    <div class="muted" id="calNote" style="font-size:12px;margin-top:8px;"></div>
+  </section>
+
+  <section class="panel">
+    <h2>最近事件（完整记录）</h2>
+    <div class="muted" id="eventsFresh" style="font-size:12px;margin-bottom:8px;"></div>
+    <div class="row" style="margin-bottom:10px;align-items:center;">
+      <button class="btn ghost" id="loadAllEvents">加载完整历史（自搭建起）</button>
+      <span class="muted" id="allEventsStatus" style="font-size:12px;"></span>
+    </div>
+    <div class="events-scroll" id="eventsScroll">
+      <ul class="events" id="events"></ul>
+    </div>
+  </section>
+
+  <footer>
+    <div>检测程序目录：<code id="root">—</code></div>
+    <div>数据文件：<code>state\state.json</code>、<code>logs\</code>、<code>status.txt</code>；看板文件：<code>dashboard.html</code></div>
+    <div>监测本身只做公开页面/接口的 GET 探测，不登录、不提交账号密码喵。</div>
+  </footer>
+</div>
+
+<script>
+window.__MONITOR_DATA__ = __MONITOR_JSON__;
+(function () {
+  var D = window.__MONITOR_DATA__ || {};
+  function $(id) { return document.getElementById(id); }
+  // 深色/浅色模式切换
+  var themeBtn = $('themeToggle');
+  function updateThemeBtn() {
+    if (!themeBtn) return;
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    themeBtn.textContent = dark ? '☀️ 浅色模式' : '🌙 深色模式';
+  }
+  updateThemeBtn();
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('sxjy-theme', next); } catch (e) { }
+      updateThemeBtn();
+    });
+  }
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function parseTime(iso) {
+    if (!iso) return null;
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    return d;
+  }
+  function fmt(iso) {
+    var d = parseTime(iso);
+    if (!d) return '—';
+    return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function fmtShort(iso) {
+    var d = parseTime(iso);
+    if (!d) return '—';
+    return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function dur(iso) {
+    var d = parseTime(iso);
+    if (!d) return '—';
+    var ms = Date.now() - d.getTime();
+    if (ms < 0) ms = 0;
+    var min = Math.floor(ms / 60000);
+    if (min < 1) return '不到 1 分钟';
+    if (min < 60) return min + ' 分钟';
+    var h = Math.floor(min / 60);
+    if (h < 24) return h + ' 小时 ' + (min % 60) + ' 分钟';
+    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+  }
+  function stateLabel(s) { return s === 'UP' ? '正常' : (s === 'DOWN' ? '异常' : (s === 'DEGRADED' ? '登录后异常' : '检测中')); }
+  function stateClass(s) { return s === 'UP' ? 'up' : (s === 'DOWN' ? 'down' : (s === 'DEGRADED' ? 'unknown' : 'unknown')); }
+
+  var overall = D.overall || 'UNKNOWN';
+  var S = D.session || {};
+  var anyJitter = false;
+  (D.targets || []).forEach(function (t) {
+    if (t.critical && t.state === 'UP' && (t.fails || 0) > 0) { anyJitter = true; }
+  });
+  var pill = $('overallPill');
+  if (overall === 'DEGRADED') {
+    pill.className = 'pill unknown';
+    pill.textContent = '登录后异常';
+  } else if (overall === 'UP' && anyJitter) {
+    pill.className = 'pill unknown';
+    pill.textContent = '正常（抖动中）';
+  } else {
+    pill.className = 'pill ' + stateClass(overall);
+    pill.textContent = stateLabel(overall);
+  }
+
+  if (D.notifyConfigured) { $('warn').className = 'warn hidden'; } else { $('warn').className = 'warn'; }
+
+  $('interval').textContent = D.intervalMinutes || 2;
+  $('root').textContent = D.monitorRoot || '—';
+  $('lastCheck').textContent = fmt(D.lastCheck);
+  $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
+  if (D.overallSince) {
+    $('overallSince').textContent = dur(D.overallSince);
+    $('overallSinceS').textContent = '自 ' + fmtShort(D.overallSince) + ' 起';
+  }
+  if (D.uptime24h === null || D.uptime24h === undefined) {
+    $('uptime').textContent = '—';
+    $('uptimeS').textContent = '暂无足够数据';
+  } else {
+    $('uptime').textContent = D.uptime24h + '%';
+    $('uptimeS').textContent = D.checkCount24h + ' 次检测样本';
+  }
+  $('lastSuccess').textContent = fmtShort(D.lastSuccess);
+
+  var tb = $('targetsBody');
+  tb.innerHTML = '';
+  (D.targets || []).forEach(function (t) {
+    var tr = document.createElement('tr');
+    var isJitter = (t.state === 'UP' && (t.fails || 0) > 0);
+    var td1 = document.createElement('td');
+    var dot = document.createElement('span');
+    dot.className = 'dot ' + (isJitter ? 'unknown' : stateClass(t.state));
+    td1.appendChild(dot);
+    td1.appendChild(document.createTextNode(t.name));
+    tr.appendChild(td1);
+    var td2 = document.createElement('td');
+    if (isJitter) {
+      td2.textContent = '正常（最近一次异常，待确认）';
+      td2.style.color = '#b45309';
+    } else {
+      td2.textContent = stateLabel(t.state);
+      if (t.state === 'DOWN' && t.reason) { td2.textContent += ' · ' + t.reason; td2.style.color = '#dc2626'; }
+    }
+    tr.appendChild(td2);
+    var td3 = document.createElement('td');
+    td3.textContent = t.code || '—';
+    if (isJitter) { td3.style.color = '#dc2626'; }
+    tr.appendChild(td3);
+    var td4 = document.createElement('td');
+    td4.textContent = t.ms ? (t.ms + ' ms') : '—';
+    tr.appendChild(td4);
+    var td5 = document.createElement('td');
+    td5.textContent = isJitter ? fmtShort(t.lastCheck) : fmtShort(t.lastOk);
+    td5.className = 'muted';
+    tr.appendChild(td5);
+    tb.appendChild(tr);
+  });
+
+  // 登录态（模拟点击综评入口）也作为一行显示
+  (function () {
+    var tr = document.createElement('tr');
+    var td1 = document.createElement('td');
+    var dot = document.createElement('span');
+    dot.className = 'dot ' + (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown'));
+    td1.appendChild(dot);
+    td1.appendChild(document.createTextNode('登录后访问综评应用（模拟点击）'));
+    tr.appendChild(td1);
+    var td2 = document.createElement('td');
+    td2.textContent = S.label || '—';
+    if (S.bad) { td2.style.color = '#dc2626'; }
+    tr.appendChild(td2);
+    var td3 = document.createElement('td'); td3.textContent = '—'; tr.appendChild(td3);
+    var td4 = document.createElement('td'); td4.textContent = '—'; tr.appendChild(td4);
+    var td5 = document.createElement('td'); td5.textContent = fmtShort(S.lastCheck); td5.className = 'muted'; tr.appendChild(td5);
+    tb.appendChild(tr);
+  })();
+
+  // 24 小时时间轴（按整点小时对齐：每格 = 某一个自然小时）
+  var hist = D.history || [];
+  var hourStart = new Date();
+  hourStart.setMinutes(0, 0, 0);
+  var buckets = [];
+  for (var k = 0; k < 24; k++) {
+    var from = hourStart.getTime() - (23 - k) * 3600000;
+    buckets.push({ from: from, to: from + 3600000, n: 0, up: 0, down: 0, auth: 0 });
+  }
+  hist.forEach(function (h) {
+    var t = parseTime(h.t);
+    if (!t) return;
+    var ms = t.getTime();
+    for (var j = 0; j < buckets.length; j++) {
+      if (ms >= buckets[j].from && ms < buckets[j].to) {
+        if (h.o === 'U' || h.o === 'D') { buckets[j].n++; }
+        if (h.o === 'U' && h.s !== 'A') buckets[j].up++;
+        if (h.o === 'D') buckets[j].down++;
+        if (h.s === 'A') buckets[j].auth++;
+        break;
+      }
+    }
+  });
+  var tl = $('timeline');
+  tl.innerHTML = '';
+  buckets.forEach(function (b) {
+    var d = document.createElement('div');
+    var t0 = new Date(b.from);
+    var t1 = new Date(b.to);
+    var label = (t0.getMonth() + 1) + '/' + t0.getDate() + ' ' + pad(t0.getHours()) + ':00-' + pad(t1.getHours()) + ':00';
+    if (b.n === 0) {
+      d.className = 'tl empty';
+      d.title = label + ' · 无数据';
+    } else {
+      var pct = Math.round(b.up * 100 / b.n);
+      if (b.down > 0) { d.className = 'tl p0'; }
+      else if (b.auth > 0) { d.className = 'tl p50'; }
+      else { d.className = 'tl ' + (pct >= 99 ? 'p100' : (pct >= 50 ? 'p50' : 'p0')); }
+      d.title = label + ' · 可用率 ' + pct + '%（' + b.up + '/' + b.n + ' 次正常）' + (b.auth > 0 ? ' · 登录后异常 ' + b.auth + ' 次' : '');
+    }
+    tl.appendChild(d);
+  });
+  var firstT = null;
+  (D.history || []).forEach(function (h) {
+    var t = parseTime(h.t);
+    if (t && (!firstT || t.getTime() < firstT.getTime())) { firstT = t; }
+  });
+  if (firstT) {
+    $('tlNote').textContent = '数据从 ' + fmtShort(firstT) + ' 开始记录；灰色格子表示该小时没有检测记录（不是故障）。';
+  } else {
+    $('tlNote').textContent = '灰色格子表示该小时没有检测记录（不是故障）。';
+  }
+
+  var ev = $('events');
+  function escHtml(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function evTagClass(kind, text) {
+    if (kind === 'TARGET_DOWN' || kind === 'LOCAL_NET') return 'down';
+    if (kind === 'TARGET_UP' || kind === 'SESSION_OK') return 'up';
+    if (kind === 'FLAP') return 'flap';
+    if (kind === 'SESSION_CHECK') return /异常|未授权|失效|故障/.test(text) ? 'down' : 'up';
+    if (kind.indexOf('SESSION_') === 0) return 'down';
+    if (kind === 'NOTIFY') {
+      if (/RECOVERY|恢复正常|恢复/i.test(text)) return 'up';
+      if (/DOWN|异常|故障|未授权|失效/i.test(text)) return 'down';
+      if (/FLAP|抖动/i.test(text)) return 'flap';
+    }
+    return '';
+  }
+  function evRowHtml(iso, kind, text) {
+    return '<li><span class="tag ' + evTagClass(kind, text) + '">' + escHtml(kind) + '</span>' + escHtml(fmtShort(iso) + '  ' + text) + '</li>';
+  }
+  function renderRecentEvents() {
+    var events = D.events || [];
+    if (events.length === 0) {
+      ev.innerHTML = '<li class="muted">还没有事件记录，等待第一次状态变化喵。</li>';
+      return;
+    }
+    var html = '';
+    for (var i = events.length - 1; i >= 0; i--) {
+      html += evRowHtml(events[i].t, events[i].kind, events[i].text);
+    }
+    ev.innerHTML = html;
+  }
+  renderRecentEvents();
+
+  // 月度可用性日历（每格 = 1 天）
+  var DAILY = {};
+  (D.daily || []).forEach(function (x) { DAILY[x.d] = x; });
+  var calDate = new Date();
+  (function () {
+    var ds = (D.daily || []).slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    if (ds.length) {
+      var nowKey = calDate.getFullYear() + '-' + pad(calDate.getMonth() + 1);
+      var hasNow = (D.daily || []).some(function (x) { return x.d.indexOf(nowKey) === 0; });
+      if (!hasNow) {
+        var last = ds[ds.length - 1].d.split('-');
+        calDate = new Date(+last[0], +last[1] - 1, 1);
+      }
+    }
+  })();
+  function calPct(info) { return Math.round(info.u * 1000 / info.n) / 10; }
+  function renderCalendar() {
+    var y = calDate.getFullYear(), m = calDate.getMonth();
+    var title = document.getElementById('calMonth');
+    if (title) { title.textContent = y + ' 年 ' + (m + 1) + ' 月'; }
+    var grid = document.getElementById('calGrid');
+    if (!grid) return;
+    var daysInMonth = new Date(y, m + 1, 0).getDate();
+    var today = new Date();
+    var isCurrentMonth = (y === today.getFullYear() && m === today.getMonth());
+    var html = '';
+    var sumN = 0, sumU = 0;
+    for (var d = 1; d <= daysInMonth; d++) {
+      var key = y + '-' + pad(m + 1) + '-' + pad(d);
+      var info = DAILY[key];
+      var cls = 'mbar';
+      var tip = key + ' · 无检测数据';
+      if (info && info.n > 0) {
+        sumN += info.n; sumU += info.u;
+        if (info.h > 0) { cls += ' mbad'; }
+        else if (info.a > 0) { cls += ' mwarn'; }
+        tip = key + ' · 可用率 ' + calPct(info) + '%（' + info.u + '/' + info.n + ' 次正常）';
+        if (info.h > 0 || info.a > 0) { tip += ' · 网站异常 ' + info.h + ' 次 · 登录异常 ' + info.a + ' 次'; }
+      } else if (isCurrentMonth && d > today.getDate()) {
+        cls += ' mfuture';
+        tip = key + ' · 还没到这一天';
+      } else {
+        cls += ' mnone';
+      }
+      html += '<div class="' + cls + '" title="' + escHtml(tip) + '"></div>';
+    }
+    grid.innerHTML = html;
+    var up = document.getElementById('calUptime');
+    if (up) {
+      if (sumN > 0) { up.textContent = '本月可用率 ' + (Math.round(sumU * 1000 / sumN) / 10) + '%'; }
+      else { up.textContent = '本月暂无数据'; }
+    }
+    var note = document.getElementById('calNote');
+    if (note) { note.textContent = '绿 = 全部正常 · 橙 = 登录后异常 · 红 = 网站异常 · 浅灰 = 无数据（不等于故障）'; }
+  }
+  function updateCalBtns() {
+    var now = new Date();
+    var isCurrent = calDate.getFullYear() === now.getFullYear() && calDate.getMonth() === now.getMonth();
+    var ds = (D.daily || []).slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    var minKey = ds.length ? ds[0].d.slice(0, 7) : null;
+    var curKey = calDate.getFullYear() + '-' + pad(calDate.getMonth() + 1);
+    var prev = document.getElementById('calPrev');
+    var next = document.getElementById('calNext');
+    if (next) { next.disabled = isCurrent; next.style.opacity = isCurrent ? '0.4' : '1'; }
+    if (prev) { var atMin = minKey && curKey <= minKey; prev.disabled = !!atMin; prev.style.opacity = atMin ? '0.4' : '1'; }
+  }
+  (function () {
+    var prev = document.getElementById('calPrev');
+    var next = document.getElementById('calNext');
+    if (prev) {
+      prev.addEventListener('click', function () {
+        calDate = new Date(calDate.getFullYear(), calDate.getMonth() - 1, 1);
+        renderCalendar(); updateCalBtns();
+      });
+    }
+    if (next) {
+      next.addEventListener('click', function () {
+        calDate = new Date(calDate.getFullYear(), calDate.getMonth() + 1, 1);
+        renderCalendar(); updateCalBtns();
+      });
+    }
+    renderCalendar();
+    updateCalBtns();
+  })();
+
+  // 按需加载完整历史（events-history.js），分批渲染避免一次卡死浏览器
+  var ALL_EVENTS = null;
+  var ALL_SHOWN = 0;
+  var ALL_BATCH = 1000;
+  function allStatusText() {
+    var st = document.getElementById('allEventsStatus');
+    var btn = document.getElementById('loadAllEvents');
+    if (!st || !btn || !ALL_EVENTS) return;
+    var total = Math.max(ALL_EVENTS.length, D.eventsTotal || 0);
+    var pending = total - ALL_EVENTS.length;
+    st.textContent = '已显示 ' + ALL_SHOWN + ' / 共 ' + total + ' 条' + (pending > 0 ? '（最新 ' + pending + ' 条正在写入，稍后刷新可看到）' : '');
+    btn.textContent = ALL_SHOWN < ALL_EVENTS.length ? '加载更早的 ' + ALL_BATCH + ' 条' : (pending > 0 ? '已加载（部分最新事件稍后刷新）' : '已加载全部历史');
+    btn.disabled = ALL_SHOWN >= ALL_EVENTS.length;
+  }
+  function renderAllMore() {
+    if (!ALL_EVENTS) return;
+    var end = Math.min(ALL_SHOWN + ALL_BATCH, ALL_EVENTS.length);
+    var html = '';
+    for (var i = ALL_SHOWN; i < end; i++) {
+      var it = ALL_EVENTS[i];
+      html += evRowHtml(it[0], it[1], it[2]);
+    }
+    ev.insertAdjacentHTML('beforeend', html);
+    ALL_SHOWN = end;
+    allStatusText();
+  }
+  var loadAllBtn = document.getElementById('loadAllEvents');
+  if (loadAllBtn) {
+    loadAllBtn.addEventListener('click', function () {
+      if (ALL_EVENTS) { renderAllMore(); return; }
+      var btn = loadAllBtn;
+      btn.disabled = true;
+      btn.textContent = '正在加载完整历史…';
+      var st = document.getElementById('allEventsStatus');
+      if (st) { st.textContent = '正在加载完整历史文件…'; }
+      var script = document.createElement('script');
+      script.src = 'events-history.js?t=' + Date.now();
+      script.onload = function () {
+        var items = window.__ALL_EVENTS__ || [];
+        ALL_EVENTS = items.slice().reverse();
+        ALL_SHOWN = 0;
+        ev.innerHTML = '';
+        renderAllMore();
+        btn.disabled = false;
+        allStatusText();
+      };
+      script.onerror = function () {
+        btn.disabled = false;
+        btn.textContent = '加载完整历史（自搭建起）';
+        if (st) { st.textContent = '完整历史文件还没生成，等下一轮检测后再试喵'; }
+      };
+      document.body.appendChild(script);
+    });
+  }
+
+  var S = D.session || {};
+  if (S.bad) {
+    $('authWarn').className = 'warn';
+    $('authWarnDetail').textContent = (S.detail || S.label || '');
+  } else {
+    $('authWarn').className = 'warn hidden';
+  }
+  $('sessionState').textContent = S.label || '—';
+  $('sessionState').style.color = S.bad ? '#dc2626' : '#16a34a';
+  var sessionDetail = (S.detail || '');
+  if (S.lastCheck) { sessionDetail += (sessionDetail ? ' · ' : '') + '最近检查 ' + fmtShort(S.lastCheck); }
+  if (D.sessionStale && D.sessionAgeMinutes) {
+    sessionDetail += (sessionDetail ? ' · ' : '') + '⚠️ 登录态检查已 ' + D.sessionAgeMinutes + ' 分钟没有成功更新';
+  }
+  $('sessionDetail').textContent = sessionDetail || '还没有检查';
+
+  // 实时刷新的小细节：当前时间、距今多久、当前状态持续时长，每秒走一次
+  function tickLive() {
+    var now = new Date();
+    if ($('liveClock')) {
+      $('liveClock').textContent = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    }
+    if ($('lastCheckAgo')) {
+      $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
+    }
+    if ($('overallSince')) {
+      $('overallSince').textContent = D.overallSince ? dur(D.overallSince) : '—';
+    }
+  }
+  tickLive();
+  setInterval(tickLive, 1000);
+
+  if ($('versionLine')) {
+    var vtxt = '版本 v' + (D.version || '—') + ' · 搭建于 ' + (D.buildDate || '—') + ' · 最近更新 ' + (D.updatedAt ? fmtShort(D.updatedAt) : '—');
+    $('versionLine').textContent = vtxt;
+  }
+  if ($('eventsFresh')) {
+    var freshText = '最近一次网站检测：' + fmt(D.lastCheck);
+    if (D.session && D.session.lastCheck) {
+      freshText += ' ｜ 最近一次登录态检查：' + fmt(D.session.lastCheck) + '（' + (D.session.label || '') + '）';
+    }
+    var evTotal = D.eventsTotal || (D.events ? D.events.length : 0);
+    if (evTotal > 0) { freshText += ' ｜ 共 ' + evTotal + ' 条记录'; }
+    if (D.eventsStart) { freshText += '（自 ' + fmtShort(D.eventsStart) + ' 起）'; }
+    if (D.eventsShown && D.eventsTotal && D.eventsShown < D.eventsTotal) {
+      freshText += ' ｜ 看板显示最近 ' + D.eventsShown + ' 条，完整记录保存在 state\\events.jsonl';
+    }
+    $('eventsFresh').textContent = freshText;
+  }
+
+  // 每 30 秒自动刷新，并记住滚动位置（完整事件列表比较长）
+  (function () {
+    var KEY = 'sxjy-scroll';
+    try {
+      var sv = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      if (sv) {
+        if (typeof sv.y === 'number') { window.scrollTo(0, sv.y); }
+        var box0 = document.getElementById('eventsScroll');
+        if (box0 && typeof sv.ev === 'number') { box0.scrollTop = sv.ev; }
+      }
+    } catch (e) { }
+    window.addEventListener('beforeunload', function () {
+      try {
+        var box1 = document.getElementById('eventsScroll');
+        sessionStorage.setItem(KEY, JSON.stringify({ y: window.scrollY, ev: box1 ? box1.scrollTop : 0 }));
+      } catch (e) { }
+    });
+    setTimeout(function () { location.reload(); }, 30000);
+  })();
+})();
+</script>
+</body>
+</html>

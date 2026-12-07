@@ -1,0 +1,130 @@
+﻿#Requires -Version 5.1
+<#
+    登录态检查：用已登录的独立 Chrome 配置，模拟“点高中综评专用入口”，
+    看最终是进入应用、被扔到“未授权”页、还是掉登录。
+    用法：pwsh -NoProfile -ExecutionPolicy Bypass -File .\session-check.ps1 [-Json]
+    结果 JSON: { status: OK|NOAUTH|EXPIRED|ERROR, href, detail, checkedAt }
+#>
+[CmdletBinding()]
+param([switch]$Json)
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$stateDir = Join-Path $root 'state'
+if (-not (Test-Path -LiteralPath $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
+$profileDir = Join-Path $root 'browser-profile'
+$port = 9225
+
+function Write-Out {
+    param([string]$Status, [string]$Detail, [string]$Href, [int]$ExitCode)
+    $result = [pscustomobject]@{
+        status    = $Status
+        detail    = $Detail
+        href      = $Href
+        checkedAt = (Get-Date).ToString('o')
+    }
+    if ($Json) {
+        $result | ConvertTo-Json -Compress
+    } else {
+        Write-Host ''
+        $color = 'Yellow'
+        if ($Status -eq 'OK') { $color = 'Green' }
+        elseif ($Status -eq 'NOAUTH') { $color = 'Red' }
+        Write-Host ('结果：' + $Status + '  ' + $Detail) -ForegroundColor $color
+        if ($Href) { Write-Host ('最终页面：' + $Href) }
+    }
+    exit $ExitCode
+}
+
+# 防止两个登录态检查同时跑（Chrome 同一配置不能双开）
+$lockPath = Join-Path $stateDir 'session-check.lock'
+$lock = $null
+try {
+    $lock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+} catch {
+    $deadline = (Get-Date).AddSeconds(100)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 2
+        try {
+            $lock = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+            break
+        } catch { }
+    }
+    if ($null -eq $lock) {
+        Write-Out -Status 'ERROR' -Detail '另一个登录态检查正在进行，请稍后几秒再试。' -Href '' -ExitCode 4
+    }
+}
+if (-not (Test-Path -LiteralPath $profileDir)) {
+    Write-Out -Status 'EXPIRED' -Detail '还没有登录会话：请先双击“更新登录会话.cmd”登录一次。' -Href '' -ExitCode 2
+}
+
+$chrome = $null
+foreach ($c in @(
+    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
+    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+)) { if (Test-Path -LiteralPath $c) { $chrome = $c; break } }
+if (-not $chrome) { Write-Out -Status 'ERROR' -Detail '找不到 Chrome/Edge' -Href '' -ExitCode 4 }
+
+$node = Get-Command node -ErrorAction SilentlyContinue
+if (-not $node) { Write-Out -Status 'ERROR' -Detail '找不到 node' -Href '' -ExitCode 4 }
+
+$nodeScript = Join-Path $root 'browser-session-check.js'
+$outFile = Join-Path $stateDir '_session-check.json'
+if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force }
+
+if (-not $Json) { Write-Host '正在启动 Chrome 检查登录态（大约需要 1 分钟，请稍候）…' -ForegroundColor Cyan }
+$proc = $null
+try {
+    $chromeOut = Join-Path $stateDir '_chrome-out.log'
+    $chromeErr = Join-Path $stateDir '_chrome-err.log'
+    $proc = Start-Process -FilePath $chrome -ArgumentList @(
+        '--headless=new',
+        "--remote-debugging-port=$port",
+        "--user-data-dir=$profileDir",
+        '--no-first-run',
+        '--disable-gpu',
+        '--disable-logging',
+        'https://sxsjyggfw.cn/user/index'
+    ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $chromeOut -RedirectStandardError $chromeErr
+
+    Start-Sleep -Seconds 2
+    $raw = & $node.Source $nodeScript $port $outFile 2>$null
+    if (-not (Test-Path -LiteralPath $outFile)) {
+        Write-Out -Status 'ERROR' -Detail '登录态检查没有返回结果（Chrome 可能没起来）' -Href '' -ExitCode 4
+    }
+    $page = Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 | ConvertFrom-Json
+} finally {
+    if ($null -ne $proc) { try { taskkill /PID $proc.Id /T /F 2>$null | Out-Null } catch { } }
+    # 清理可能残留的、使用本监测配置的 Chrome 子进程
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) } |
+            ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
+    } catch { }
+    if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath (Join-Path $stateDir '_chrome-out.log'), (Join-Path $stateDir '_chrome-err.log') -Force -ErrorAction SilentlyContinue
+    if ($null -ne $lock) { try { $lock.Dispose() } catch { } }
+}
+
+$href = [string]$page.href
+$text = [string]$page.text
+
+if ($href -match 'accountInfoNoAuth' -or $text -match '未被授权') {
+    Write-Out -Status 'NOAUTH' -Detail '平台把登录后的请求扔到了“该账号未被授权访问本应用”页面。' -Href $href -ExitCode 3
+}
+if ($text -match '密码登录|短信登录' -or $href -match '/user/elogin') {
+    Write-Out -Status 'EXPIRED' -Detail '登录会话已失效，需要重新双击“更新登录会话.cmd”。' -Href $href -ExitCode 2
+}
+if ($text -match '发生错误|抱歉，您要访问的页面目前无法访问|nginx') {
+    Write-Out -Status 'ERROR' -Detail '综评应用报错（nginx 错误页），后端可能正在故障。' -Href $href -ExitCode 4
+}
+if ($href -match 'DoSamlSso' -or $href -match '/user/forward') {
+    Write-Out -Status 'ERROR' -Detail '单点登录流程没有走完（停在跳转页）。' -Href $href -ExitCode 4
+}
+if ($href -match '^https?://zhszpj\.sxsjyggfw\.cn/zhszpj/' -or $text -match '综合素质评价') {
+    Write-Out -Status 'OK' -Detail '登录后被正常放行进入综评应用。' -Href $href -ExitCode 0
+}
+Write-Out -Status 'ERROR' -Detail '返回了没见过的页面。' -Href $href -ExitCode 4

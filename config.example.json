@@ -1,0 +1,161 @@
+{
+  "meta": {
+    "name": "山西省教育公共服务平台 · 可用性监测",
+    "version": 1,
+    "author": "大肥鱼"
+  },
+  "intervalMinutes": 2,
+  "timeoutSeconds": 15,
+  "failureThreshold": 2,
+  "recoveryThreshold": 2,
+  "historyHours": 24,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 SXJY-StatusMonitor/1.0",
+  "flap": {
+    "windowMinutes": 30,
+    "maxTransitions": 4,
+    "suppressMinutes": 15
+  },
+  "notify": {
+    "serverChan": {
+      "enabled": true,
+      "sendKey": ""
+    },
+    "pushPlus": {
+      "enabled": false,
+      "token": ""
+    },
+    "email": {
+      "enabled": false,
+      "mode": "fallback",
+      "smtpHost": "smtp.qq.com",
+      "smtpPort": 587,
+      "useSsl": true,
+      "user": "",
+      "password": "",
+      "to": "",
+      "fromName": "综评平台监测",
+      "implicitSsl": false
+    },
+    "localToast": true,
+    "sound": true,
+    "startupReport": true
+  },
+  "targets": [
+    {
+      "id": "network",
+      "name": "本地网络",
+      "group": "network",
+      "url": "https://www.baidu.com/",
+      "mode": "status",
+      "status": [
+        200,
+        301,
+        302
+      ],
+      "critical": false
+    },
+    {
+      "id": "portal_home",
+      "name": "平台首页",
+      "group": "portal",
+      "url": "https://sxsjyggfw.cn/",
+      "mode": "status",
+      "status": [
+        200,
+        301,
+        302,
+        303,
+        307,
+        308
+      ],
+      "critical": true
+    },
+    {
+      "id": "portal_page",
+      "name": "平台首页正文",
+      "group": "portal",
+      "url": "https://sxsjyggfw.cn/wwwroot/sxedu/index.shtml",
+      "mode": "keyword",
+      "status": [
+        200
+      ],
+      "keyword": "山西省教育公共服务平台",
+      "minBytes": 5000,
+      "critical": true,
+      "cacheBust": true
+    },
+    {
+      "id": "login_form",
+      "name": "登录入口页面",
+      "group": "login",
+      "url": "https://sxsjyggfw.cn/user/elogin",
+      "mode": "keyword",
+      "status": [
+        200
+      ],
+      "keyword": "山西省教育公共服务平台",
+      "minBytes": 1000,
+      "critical": true,
+      "cacheBust": true
+    },
+    {
+      "id": "auth_backend",
+      "name": "统一认证后端",
+      "group": "login",
+      "url": "https://sxsjyggfw.cn/uc/login/login.do",
+      "critical": true,
+      "mode": "status",
+      "status": [
+        200,
+        301,
+        302,
+        303,
+        307,
+        308
+      ]
+    },
+    {
+      "id": "zhszpj_entry",
+      "name": "综评平台入口",
+      "group": "login",
+      "url": "https://zhszpj.sxsjyggfw.cn/zhszpj/web/index/yhIndex.htm",
+      "mode": "keyword",
+      "status": [
+        200
+      ],
+      "keyword": "正在登录",
+      "minBytes": 200,
+      "critical": true,
+      "cacheBust": true
+    },
+    {
+      "id": "api_auth",
+      "name": "认证API网关",
+      "group": "auth",
+      "url": "https://sxsjyggfw.cn/api/edu/uc/current/user",
+      "mode": "keyword",
+      "status": [
+        401
+      ],
+      "keyword": "没有提供认证信息",
+      "minBytes": 30,
+      "cacheBust": true,
+      "critical": true
+    },
+    {
+      "id": "zhszpj_backend",
+      "name": "综评应用后端",
+      "group": "app",
+      "url": "https://zhszpj.sxsjyggfw.cn/zhszpj/UserAction",
+      "mode": "not5xx",
+      "critical": true
+    }
+  ],
+  "cleanup": {
+    "enabled": true,
+    "thresholdGB": 1,
+    "checkIntervalHours": 6,
+    "keepDays": 90,
+    "minKeepDays": 7
+  }
+}

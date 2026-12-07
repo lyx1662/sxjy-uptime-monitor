@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>更新日志 · 山西省教育公共服务平台 · 可用性监测</title>
+<script>
+  (function () {
+    var KEY = 'sxjy-theme';
+    var t = null;
+    try { t = localStorage.getItem(KEY); } catch (e) { }
+    if (!t) { t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; }
+    if (t !== 'dark' && t !== 'light') { t = 'light'; }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --line:#e6ecf5; --text:#1f2d3d; --muted:#7b8aa0;
+    --blue:#2563eb; --green:#16a34a; --red:#dc2626; --yellow:#d97706; --gray:#94a3b8;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:920px;margin:0 auto;padding:28px 16px 56px;}
+  header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;}
+  h1{font-size:22px;margin:0 0 6px;}
+  .sub{color:var(--muted);font-size:13px;margin:0;line-height:1.8;}
+  .btn{display:inline-block;background:transparent;border:1px solid var(--line);color:var(--text);border-radius:9px;padding:8px 14px;font-size:13px;cursor:pointer;text-decoration:none;}
+  .btn:hover{background:var(--line);}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px;}
+  .ver{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px;}
+  .badge{background:var(--blue);color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;}
+  .vtitle{font-size:16px;font-weight:600;}
+  .vdate{color:var(--muted);font-size:12px;}
+  h3{font-size:13px;margin:12px 0 6px;color:var(--muted);letter-spacing:.5px;}
+  ul{margin:0;padding-left:20px;font-size:13px;line-height:1.9;}
+  li{margin:0;}
+  .current{outline:2px solid var(--blue);}
+  footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.8;}
+  html[data-theme="dark"]{
+    color-scheme: dark;
+    --bg:#0b1220; --card:#141d2e; --line:#2a3850; --text:#e5edf7; --muted:#93a4bd;
+    --blue:#60a5fa; --green:#4ade80; --red:#f87171; --yellow:#fbbf24; --gray:#64748b;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>更新日志</h1>
+      <p class="sub" id="headInfo">山西省教育公共服务平台 · 可用性监测</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <a class="btn" href="dashboard.html">← 返回看板</a>
+      <button class="btn" id="themeToggle">🌙 深色模式</button>
+    </div>
+  </header>
+  <div id="list"></div>
+  <footer>
+    这份更新日志由监测程序自动生成，数据来自 version.json 喵。<br>
+    想补充新版本时，改 version.json 里的 version / updatedAt，并加一条 entries 即可喵。
+  </footer>
+</div>
+<script>
+  window.__CHANGELOG_DATA__ = __CHANGELOG_JSON__;
+  (function () {
+    var D = window.__CHANGELOG_DATA__ || {};
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+      });
+    }
+    function fmtDT(s) {
+      if (!s) return '—';
+      var d = new Date(s);
+      if (isNaN(d.getTime())) return String(s);
+      function p(n) { return n < 10 ? '0' + n : '' + n; }
+      return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    var info = '当前版本 v' + esc(D.version || '—') + ' · 搭建于 ' + esc(D.buildDate || '—') + ' · 最近更新 ' + fmtDT(D.updatedAt);
+    document.getElementById('headInfo').textContent = info;
+    var list = document.getElementById('list');
+    var entries = (D.entries || []).slice().reverse();
+    var html = '';
+    entries.forEach(function (e) {
+      var isCur = (e.version === D.version);
+      html += '<section class="panel' + (isCur ? ' current' : '') + '">';
+      html += '<div class="ver"><span class="badge">v' + esc(e.version) + '</span><span class="vtitle">' + esc(e.title || '') + '</span><span class="vdate">' + esc(e.date || '') + (isCur ? ' · 当前版本' : '') + '</span></div>';
+      if ((e.added || []).length) {
+        html += '<h3>新增 / 改进</h3><ul>';
+        e.added.forEach(function (x) { html += '<li>' + esc(x) + '</li>'; });
+        html += '</ul>';
+      }
+      if ((e.fixed || []).length) {
+        html += '<h3>修复的问题</h3><ul>';
+        e.fixed.forEach(function (x) { html += '<li>' + esc(x) + '</li>'; });
+        html += '</ul>';
+      }
+      html += '</section>';
+    });
+    list.innerHTML = html || '<section class="panel">还没有版本记录喵。</section>';
+
+    var btn = document.getElementById('themeToggle');
+    function label() {
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      btn.textContent = dark ? '☀️ 浅色模式' : '🌙 深色模式';
+    }
+    label();
+    btn.addEventListener('click', function () {
+      var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('sxjy-theme', next); } catch (e) { }
+      label();
+    });
+  })();
+</script>
+</body>
+</html>

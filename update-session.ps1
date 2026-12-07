@@ -1,0 +1,62 @@
+﻿#Requires -Version 5.1
+<#
+    更新登录会话（简化版）：
+    1) 用独立 Chrome 配置打开平台登录页
+    2) 你在窗口里正常登录（身份证号+密码+验证码）
+    3) 回到本窗口按回车，登录状态会自动保存在独立配置里
+    不需要 F12，不需要复制任何东西，也不会保存你的密码。
+    用法：双击 更新登录会话.cmd
+#>
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$profileDir = Join-Path $root 'browser-profile'
+if (-not (Test-Path -LiteralPath $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
+
+$chrome = $null
+foreach ($c in @(
+    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
+    "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+    "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+)) { if (Test-Path -LiteralPath $c) { $chrome = $c; break } }
+if (-not $chrome) { Write-Host '没有找到 Chrome 或 Edge，请先安装 Chrome。' -ForegroundColor Red; exit 1 }
+
+Write-Host '==============================================' -ForegroundColor Cyan
+Write-Host '  更新登录会话（只需登录一次）' -ForegroundColor Cyan
+Write-Host '==============================================' -ForegroundColor Cyan
+Write-Host (' Chrome : ' + $chrome)
+Write-Host ''
+
+$proc = Start-Process -FilePath $chrome -ArgumentList @(
+    "--user-data-dir=$profileDir",
+    '--no-first-run',
+    '--no-default-browser-check',
+    'https://sxsjyggfw.cn/wwwroot/sxedu/index.shtml'
+) -PassThru
+
+try {
+    Write-Host '会弹出一个新的 Chrome 窗口（独立配置，不影响你平时的浏览器）。' -ForegroundColor Yellow
+    Write-Host '请在弹出的窗口里正常登录：输入身份证号、密码、验证码。' -ForegroundColor Yellow
+    Write-Host '登录成功、能看到右上角你的名字之后，回到这个窗口。' -ForegroundColor Yellow
+    Write-Host ''
+    Read-Host '登录好了以后，按回车保存登录状态'
+
+    Write-Host ''
+    Write-Host '登录状态已保存在独立 Chrome 配置里，后台监测会直接使用它。' -ForegroundColor Green
+    Write-Host '如果以后收到“登录会话失效”的提醒，再运行一次本工具即可。' -ForegroundColor Green
+} finally {
+    try { taskkill /PID $proc.Id /T /F 2>$null | Out-Null } catch { }
+    # 清理可能残留的、使用本监测配置的 Chrome 子进程
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profileDir) } |
+            ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
+    } catch { }
+}
+
+Write-Host ''
+Read-Host '按回车关闭本窗口'
