@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; width: 1280px; height: 640px; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at 20% 20%, #1e3a8a 0%, #0b1220 45%, #060a14 100%);
+    color: #e5edf7;
+  }
+  .wrap { position: relative; width: 100%; height: 100%; padding: 64px 72px; }
+  .glow {
+    position: absolute; right: -120px; top: -120px; width: 520px; height: 520px;
+    background: radial-gradient(circle, rgba(96,165,250,.35), rgba(96,165,250,0) 70%);
+  }
+  .emoji { font-size: 64px; line-height: 1; margin-bottom: 18px; }
+  h1 { font-size: 54px; margin: 0 0 18px; letter-spacing: 1px; }
+  .sub { font-size: 24px; color: #9fb3d1; margin: 0 0 34px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 14px; }
+  .chip {
+    font-size: 19px; padding: 10px 20px; border-radius: 999px;
+    border: 1px solid rgba(148,163,184,.45); color: #dbe7f7;
+    background: rgba(30,58,138,.28);
+  }
+  .foot {
+    position: absolute; left: 72px; bottom: 56px;
+    font-size: 20px; color: #7f95b5; letter-spacing: .5px;
+  }
+  .accent { color: #60a5fa; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="glow"></div>
+    <div class="emoji">🐳</div>
+    <h1>山西省教育公共服务平台 · 可用性监测</h1>
+    <p class="sub">网站探针 · 登录态检查 · 微信 / 邮件通知 · 深色看板 · 月度可用性</p>
+    <div class="chips">
+      <span class="chip">🛰️ 8 个监测点</span>
+      <span class="chip">🔐 登录后未授权检测</span>
+      <span class="chip">📣 微信 / 邮件提醒</span>
+      <span class="chip">📊 24h + 月度看板</span>
+      <span class="chip">🧩 开源 · MIT</span>
+    </div>
+    <div class="foot"><span class="accent">github.com/lyx1662/sxjy-uptime-monitor</span> · 大肥鱼出品</div>
+  </div>
+</body>
+</html>
