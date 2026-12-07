@@ -1516,8 +1516,13 @@ function Format-DurationSeconds {
     if ($m -lt 60) { return ('{0} 分钟' -f $m) }
     $h = [long][math]::Floor($m / 60)
     $rm = $m % 60
-    if ($rm -eq 0) { return ('{0} 小时' -f $h) }
-    return ('{0} 小时 {1} 分钟' -f $h, $rm)
+    if ($h -lt 24) {
+        if ($rm -eq 0) { return ('{0} 小时' -f $h) }
+        return ('{0} 小时 {1} 分钟' -f $h, $rm)
+    }
+    $d = [long][math]::Floor($h / 24)
+    $rh = $h % 24
+    return ('{0} 天 {1} 小时 {2} 分钟' -f $d, $rh, $rm)
 }
 
 function Get-MonitoredTimeInfo {

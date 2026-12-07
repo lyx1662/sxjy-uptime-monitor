@@ -234,7 +234,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (min < 60) return min + ' 分钟';
     var h = Math.floor(min / 60);
     if (h < 24) return h + ' 小时 ' + (min % 60) + ' 分钟';
-    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时 ' + (min % 60) + ' 分钟';
   }
   function stateLabel(s) { return s === 'UP' ? '正常' : (s === 'DOWN' ? '异常' : (s === 'DEGRADED' ? '登录后异常' : '检测中')); }
   function stateClass(s) { return s === 'UP' ? 'up' : (s === 'DOWN' ? 'down' : (s === 'DEGRADED' ? 'unknown' : 'unknown')); }
