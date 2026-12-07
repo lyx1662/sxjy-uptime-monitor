@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1519,25 +1519,35 @@ function Format-DurationSeconds {
     return ('{0} 小时 {1} 分钟' -f $h, $rm)
 }
 
-function Get-MonitoredSeconds {
-    # 只统计“电脑开机、真正有检测记录”的时间；睡眠/关机造成的空档不计入
+function Get-MonitoredTimeInfo {
+    # 只统计“电脑开机、真正有检测记录”的时间；睡眠/关机造成的空档单独统计
     param([long]$FromMs, [long]$ToMs, $Hist)
-    if ($FromMs -le 0 -or $ToMs -le $FromMs) { return [long]0 }
+    $info = [pscustomobject]@{ activeSeconds = [long]0; excludedSeconds = [long]0 }
+    if ($FromMs -le 0 -or $ToMs -le $FromMs) { return $info }
     $records = New-Object System.Collections.Generic.List[long]
     foreach ($h in @($Hist)) {
         $t = [long]0
         try { $t = [long]$h.t } catch { }
         if ($t -ge $FromMs -and $t -le $ToMs) { $records.Add($t) }
     }
-    if ($records.Count -lt 2) { return [long]0 }
+    if ($records.Count -lt 2) { return $info }
     $sorted = @($records | Sort-Object)
-    $maxGap = 600000   # 超过 10 分钟没有记录，视为睡眠/关机空档，不计时
-    $total = [long]0
+    $maxGap = 600000   # 超过 10 分钟没有记录，视为睡眠/关机空档
+    $active = [long]0
+    $excluded = [long]0
     for ($i = 1; $i -lt $sorted.Count; $i++) {
         $gap = [long]$sorted[$i] - [long]$sorted[$i - 1]
-        if ($gap -gt 0 -and $gap -le $maxGap) { $total += $gap }
+        if ($gap -le 0) { continue }
+        if ($gap -le $maxGap) { $active += $gap } else { $excluded += $gap }
     }
-    return [long][math]::Floor($total / 1000)
+    $info.activeSeconds = [long][math]::Floor($active / 1000)
+    $info.excludedSeconds = [long][math]::Floor($excluded / 1000)
+    return $info
+}
+
+function Get-MonitoredSeconds {
+    param([long]$FromMs, [long]$ToMs, $Hist)
+    return [long](Get-MonitoredTimeInfo -FromMs $FromMs -ToMs $ToMs -Hist $Hist).activeSeconds
 }
 
 function Write-MonitorChangelog {
@@ -1620,10 +1630,16 @@ function Write-MonitorDashboard {
         $lastFullOkIso = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.lastOk).ToString('o')
     }
     $overallActiveText = ''
+    $overallExcludedText = ''
     if ($null -ne $combinedInfo.since) {
         $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
-        $activeSec = Get-MonitoredSeconds -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
-        $overallActiveText = Format-DurationSeconds -Seconds $activeSec
+        $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs $nowMs -Hist $hist
+        $overallWallSec = [long][math]::Max(0, ($Now - [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime).TotalSeconds)
+        $overallWallText = Format-DurationSeconds -Seconds $overallWallSec
+        $overallActiveText = Format-DurationSeconds -Seconds $timeInfo.activeSeconds
+        if ($timeInfo.excludedSeconds -gt 60) {
+            $overallExcludedText = Format-DurationSeconds -Seconds $timeInfo.excludedSeconds
+        }
     }
 
     $eventsAll = @(Read-MonitorEvents -Max 5000)
@@ -1674,7 +1690,9 @@ function Write-MonitorDashboard {
         overall          = $combinedInfo.overall
         httpOverall      = $Overall
         overallSince     = $overallSinceIso
+        overallWallText   = $overallWallText
         overallActiveText = $overallActiveText
+        overallExcludedText = $overallExcludedText
         lastCheck        = ConvertTo-IsoString $State.lastCheck
         lastSuccess      = $lastFullOkIso
         intervalMinutes  = $intervalMinutes
@@ -1738,8 +1756,12 @@ function Write-MonitorStatusText {
     $lines.Add('登录后状态：' + $sessionText)
     if ($null -ne $combinedInfo.since) {
         $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.since).LocalDateTime
-        $activeSec = Get-MonitoredSeconds -FromMs ([long]$combinedInfo.since) -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
-        $lines.Add('本轮状态开始：' + (Format-DtShort $since) + '（已持续 ' + (Format-DurationSeconds -Seconds $activeSec) + '，仅统计开机监测时间）')
+        $timeInfo = Get-MonitoredTimeInfo -FromMs ([long]$combinedInfo.since) -ToMs ([DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()) -Hist $hist
+        $wallSec = [long][math]::Max(0, ($Now - $since).TotalSeconds)
+        $durationText = '（平台连续正常 ' + (Format-DurationSeconds -Seconds $wallSec) + '；实际监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
+        if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
+        $durationText += '）'
+        $lines.Add('本轮状态开始：' + (Format-DtShort $since) + $durationText)
     }
     if ($null -ne $combinedInfo.lastOk) {
         $lastOk = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combinedInfo.lastOk).LocalDateTime
