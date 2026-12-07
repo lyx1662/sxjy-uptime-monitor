@@ -562,7 +562,11 @@ function Update-DailyStats {
                 try { $o = $text | ConvertFrom-Json } catch { continue }
                 $d = [string]$o.d
                 if ($d -eq '') { continue }
-                $map[$d] = [pscustomobject]@{ d = $d; n = [int]$o.n; u = [int]$o.u; h = [int]$o.h; a = [int]$o.a }
+                $a = [int]$o.a
+                $x = 0
+                if ($null -ne $o.PSObject.Properties['x']) { $x = [int]$o.x }
+                else { $x = $a; $a = 0 }   # 兼容旧数据：旧版 a 混入了本机会话失效，迁移到 x
+                $map[$d] = [pscustomobject]@{ d = $d; n = [int]$o.n; u = [int]$o.u; h = [int]$o.h; a = $a; x = $x }
             }
         } catch { }
     }
@@ -572,23 +576,26 @@ function Update-DailyStats {
         foreach ($r in @(Read-MonitorHistory -Hours 24)) {
             $dt = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$r.t).LocalDateTime
             $d = $dt.ToString('yyyy-MM-dd')
-            if (-not $map.ContainsKey($d)) { $map[$d] = [pscustomobject]@{ d = $d; n = 0; u = 0; h = 0; a = 0 } }
+            if (-not $map.ContainsKey($d)) { $map[$d] = [pscustomobject]@{ d = $d; n = 0; u = 0; h = 0; a = 0; x = 0 } }
             $e = $map[$d]
+            $sMark = [string]$r.s
             $e.n = $e.n + 1
-            if ([string]$r.o -eq 'U' -and [string]$r.s -ne 'A') { $e.u = $e.u + 1 }
+            if ([string]$r.o -eq 'U' -and $sMark -ne 'P') { $e.u = $e.u + 1 }
             if ([string]$r.o -eq 'D') { $e.h = $e.h + 1 }
-            if ([string]$r.s -eq 'A') { $e.a = $e.a + 1 }
+            if ($sMark -eq 'P') { $e.a = $e.a + 1 }
+            elseif ($sMark -eq 'L' -or $sMark -eq 'A') { $e.x = $e.x + 1 }
         }
         $backfilled = $true
     }
     if (-not $backfilled) {
         $today = $Now.ToString('yyyy-MM-dd')
-        if (-not $map.ContainsKey($today)) { $map[$today] = [pscustomobject]@{ d = $today; n = 0; u = 0; h = 0; a = 0 } }
+        if (-not $map.ContainsKey($today)) { $map[$today] = [pscustomobject]@{ d = $today; n = 0; u = 0; h = 0; a = 0; x = 0 } }
         $e = $map[$today]
         $e.n = $e.n + 1
-        if ($HttpMark -eq 'U' -and $SessionMark -ne 'A') { $e.u = $e.u + 1 }
+        if ($HttpMark -eq 'U' -and $SessionMark -ne 'P') { $e.u = $e.u + 1 }
         if ($HttpMark -eq 'D') { $e.h = $e.h + 1 }
-        if ($SessionMark -eq 'A') { $e.a = $e.a + 1 }
+        if ($SessionMark -eq 'P') { $e.a = $e.a + 1 }
+        elseif ($SessionMark -eq 'L') { $e.x = $e.x + 1 }
     }
     try {
         $out = @($map.Values | Sort-Object d | ForEach-Object { $_ | ConvertTo-Json -Compress })
@@ -1344,15 +1351,18 @@ function Get-SessionDisplay {
         'EXPIRED' { $label = '登录会话失效' }
         'NOSESSION' { $label = '未配置登录会话' }
     }
-    $bad = $false
-    if ($status -in @('NOAUTH', 'ERROR', 'EXPIRED', 'NOSESSION')) { $bad = $true }
+    $platformBad = ($status -in @('NOAUTH', 'ERROR'))
+    $localBad = ($status -in @('EXPIRED', 'NOSESSION'))
+    $bad = ($platformBad -or $localBad)
     return [pscustomobject]@{
-        status    = $status
-        label     = $label
-        detail    = [string]$ss.detail
-        href      = [string]$ss.href
-        lastCheck = ConvertTo-IsoString $ss.lastCheck
-        bad       = $bad
+        status      = $status
+        label       = $label
+        detail      = [string]$ss.detail
+        href        = [string]$ss.href
+        lastCheck   = ConvertTo-IsoString $ss.lastCheck
+        bad         = $bad
+        platformBad = $platformBad
+        localBad    = $localBad
     }
 }
 
@@ -1468,7 +1478,7 @@ function Write-MonitorDashboard {
     foreach ($h in $hist) {
         $o = [string]$h.o
         if ($o -eq 'U' -or $o -eq 'D') { $totalCount++ }
-        if ($o -eq 'U') { $upCount++ }
+        if ($o -eq 'U' -and [string]$h.s -ne 'P') { $upCount++ }
         if ([string]$h.s -eq 'A') { $authBadCount++ }
     }
     $uptime = $null
@@ -1524,7 +1534,8 @@ function Write-MonitorDashboard {
                 $text = $line.Trim()
                 if ($text -eq '') { continue }
                 try { $o = $text | ConvertFrom-Json } catch { continue }
-                $dailyOut += [ordered]@{ d = [string]$o.d; n = [int]$o.n; u = [int]$o.u; h = [int]$o.h; a = [int]$o.a }
+                $dx = 0; if ($null -ne $o.PSObject.Properties['x']) { $dx = [int]$o.x }
+                $dailyOut += [ordered]@{ d = [string]$o.d; n = [int]$o.n; u = [int]$o.u; h = [int]$o.h; a = [int]$o.a; x = $dx }
             }
         } catch { }
     }
@@ -1567,6 +1578,8 @@ function Write-MonitorDashboard {
             href      = [string]$sessionInfo.href
             lastCheck = [string]$sessionInfo.lastCheck
             bad       = [bool]$sessionInfo.bad
+            platformBad = [bool]$sessionInfo.platformBad
+            localBad  = [bool]$sessionInfo.localBad
         }
         notifyConfigured = $notifyConfigured
         monitorRoot      = $script:Root
@@ -1916,7 +1929,8 @@ function Invoke-CheckCycle {
     # 追加本次历史记录（放在登录态检查之后，记录里的登录态才准确）
     $sessionMarkNow = 'O'
     $sessionDisplayNow = Get-SessionDisplay
-    if ([bool]$sessionDisplayNow.bad) { $sessionMarkNow = 'A' }
+    if ([bool]$sessionDisplayNow.platformBad) { $sessionMarkNow = 'P' }
+    elseif ([bool]$sessionDisplayNow.localBad) { $sessionMarkNow = 'L' }
     Add-MonitorHistoryRecord -Mark $histMark -SessionMark $sessionMarkNow
 
     # 每日统计（月度可用性用）
