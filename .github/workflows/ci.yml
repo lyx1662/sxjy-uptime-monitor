@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 检查关键文件
+        shell: pwsh
+        run: |
+          $required = @('monitor.ps1','template.html','changelog-template.html','browser-session-check.js','version.json','config.example.json')
+          $missing = @()
+          foreach ($f in $required) { if (-not (Test-Path $f)) { $missing += $f } }
+          if ($missing.Count -gt 0) { throw "缺少关键文件: $($missing -join ', ')" }
+          Write-Host "关键文件齐全"
+
+      - name: 校验 JSON
+        shell: pwsh
+        run: |
+          foreach ($f in @('config.example.json','version.json')) {
+            Get-Content -Raw -Encoding UTF8 $f | ConvertFrom-Json | Out-Null
+            Write-Host "JSON OK: $f"
+          }
+
+      - name: PowerShell 语法检查
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem -Filter *.ps1 | ForEach-Object {
+            $errors = $null
+            $tokens = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              Write-Host "语法错误: $($_.Name) - $($errors[0].Message)"
+              $bad++
+            }
+          }
+          if ($bad -gt 0) { throw "PowerShell 语法错误: $bad 个文件" }
+          Write-Host "PowerShell 语法全部通过"
+
+      - name: Node.js 语法检查
+        run: node --check browser-session-check.js
+
+      - name: .cmd 编码检查（只允许 ASCII）
+        shell: pwsh
+        run: |
+          $bad = @()
+          Get-ChildItem -Filter *.cmd | ForEach-Object {
+            $bytes = [System.IO.File]::ReadAllBytes($_.FullName)
+            $nonAscii = @($bytes | Where-Object { $_ -gt 127 }).Count
+            if ($nonAscii -gt 0) { $bad += ($_.Name + " ($nonAscii)") }
+          }
+          if ($bad.Count -gt 0) { throw "这些 .cmd 含非 ASCII 字符: $($bad -join ', ')" }
+          Write-Host ".cmd 编码全部正常"
