@@ -250,6 +250,11 @@ sxjy-monitor\
 
 本项目基于 [MIT License](LICENSE) 开源，欢迎 star ⭐ 和 PR。
 
+## 👋 关于作者
+
+- 这是我第一次完整地开发并开源一个项目，GitHub 的使用也还在边学边用的阶段。
+- 从有想法、反复测试、修 bug 到发布 Release，前后花了大约一天时间；如果哪里写得啰嗦、不够成熟，欢迎 Issue 指正。
+- 项目是和 AI 助手「大肥鱼」一起完成的；如果它帮到了你，欢迎点个 ⭐ Star 鼓励一下。
 ## 🙏 致谢
 
 - [DeepSeek Harness](https://github.com/deepseek-ai) 提供的开发环境
