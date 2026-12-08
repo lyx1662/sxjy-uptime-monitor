@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -131,6 +131,9 @@ function New-MonitorState {
         platformSince      = $null
         platformStatus     = ''
         platformExcludedSeconds = 0
+        localNetBad        = $false
+        localNetReason     = ''
+        localNetNotifiedAt = $null
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
         suppressUntil      = $null
@@ -157,7 +160,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -1783,6 +1786,8 @@ function Write-MonitorDashboard {
         buildDate        = [string]$verInfo.buildDate
         updatedAt        = ConvertTo-IsoString $verInfo.updatedAt
         overall          = $combinedInfo.overall
+        localNetBad      = [bool]$State.localNetBad
+        localNetReason   = [string]$State.localNetReason
         httpOverall      = $Overall
         overallSince     = $overallSinceIso
         overallWallText   = $overallWallText
@@ -1842,7 +1847,8 @@ function Write-MonitorStatusText {
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -PlatformBad ([bool]$sessionInfo.platformBad) -Hist $hist -Events $State.events
     $overallText = '正常'
-    if ($combinedInfo.overall -eq 'DOWN') { $overallText = '异常' }
+    if ([bool]$State.localNetBad) { $overallText = '本地网络异常（暂停平台判定）' }
+    elseif ($combinedInfo.overall -eq 'DOWN') { $overallText = '异常' }
     elseif ($combinedInfo.overall -eq 'DEGRADED') { $overallText = '网站正常，但登录后访问综评应用异常' }
     if ($combinedInfo.overall -eq 'UP' -and $anyJitter) { $overallText = '正常（抖动中：最近一次探测有失败，等待确认）' }
     $lines.Add('整体状态：' + $overallText)
@@ -2055,13 +2061,45 @@ function Invoke-CheckCycle {
         Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
     }
     if (-not $netOk) {
-        $state.lastCheck = $now.ToString('o')
-        Add-MonitorEvent $state 'LOCAL_NET' ('本地网络异常（' + $evalMap[[string]$netTarget.id].Reason + '），本轮跳过平台判定')
+        $reason = [string]$evalMap[[string]$netTarget.id].Reason
+        $first = -not [bool]$state.localNetBad
+        $state.localNetBad = $true
+        $state.localNetReason = $reason
+        # 不更新 lastCheck：保留最后一次成功检测时间，供恢复时计算断网空档
+        Add-MonitorEvent $state 'LOCAL_NET' ('本地网络异常（' + $reason + '），本轮暂停平台判定')
         $state.history = @($state.history) + @([pscustomobject]@{ t = $now.ToString('o'); o = '?' })
         Add-MonitorHistoryRecord -Mark '?'
+        if ($first) {
+            $state.localNetNotifiedAt = $now.ToString('o')
+            if (-not $script:NoNotifyMode) {
+                $title = '【本地网络】网络异常，已暂停平台判定'
+                $body = '本地网络异常：' + $reason + "`n已暂停平台判定，网络恢复后会自动继续检测。"
+                $null = Send-RemoteNotifications -Title $title -Body $body
+                Show-LocalToast -Title $title -Text $reason -Level 'down'
+            }
+            Add-MonitorEvent $state 'NOTIFY' ('发送本地网络通知：' + $reason)
+        }
         Save-MonitorState $state
-        Write-Host ('[' + (Format-DtShort $now) + '] 本地网络异常，本轮跳过平台判定') -ForegroundColor Yellow
+        Write-MonitorDashboard -State $state -Now $now -Overall ([string]$state.overall)
+        Write-MonitorStatusText -State $state -Now $now -Overall ([string]$state.overall)
+        Write-Host ('[' + (Format-DtShort $now) + '] 本地网络异常，本轮暂停平台判定') -ForegroundColor Yellow
         return
+    }
+
+    if ([bool]$state.localNetBad) {
+        $state.localNetBad = $false
+        $state.localNetReason = ''
+        if (-not $script:NoNotifyMode) {
+            $title = '【本地网络】已恢复正常'
+            $null = Send-RemoteNotifications -Title $title -Body '本地网络已恢复，监测将继续。'
+            Show-LocalToast -Title $title -Text '本地网络已恢复' -Level 'info'
+        }
+        Add-MonitorEvent $state 'NOTIFY' '发送本地网络通知：本地网络已恢复'
+        if ($null -ne $prevCheckBefore) {
+            $gapSec = [long](($now - $prevCheckBefore).TotalSeconds)
+            if ($gapSec -gt 0) { $state.platformExcludedSeconds = [long]$state.platformExcludedSeconds + $gapSec }
+        }
+        $prevCheckBefore = $now
     }
 
     foreach ($t in $targets) {

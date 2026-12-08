@@ -119,6 +119,9 @@
   <div id="authWarn" class="warn warn-auth hidden">
     ⚠️ 网站各监测点正常，但登录后访问“高中综评入口”异常：<span id="authWarnDetail"></span>
   </div>
+  <div id="localNetWarn" class="warn hidden" style="border-color:#ffa39e;background:#fff1f0;color:#a8071a;">
+    ⚠️ 本地网络异常（<span id="localNetDetail"></span>），本轮暂停平台判定；这是本机网络问题，不是平台故障喵。
+  </div>
   <div id="warn" class="warn hidden">
     ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
     打开 <code>config.json</code> 填入 sendKey 后，运行一次 <code>test-notify.ps1</code> 即可打通喵。
@@ -241,6 +244,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     return fmtDurationMs(Date.now() - d.getTime());
   }
   function activeText() {
+    if (D.localNetBad) return D.overallActiveText || '—';
     var d = parseTime(D.overallSince);
     if (!d) return '—';
     var ms = Date.now() - d.getTime() - (Number(D.overallExcludedSecondsNum) || 0) * 1000;
@@ -256,7 +260,11 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (t.critical && t.state === 'UP' && (t.fails || 0) > 0) { anyJitter = true; }
   });
   var pill = $('overallPill');
-  if (overall === 'DEGRADED') {
+  var localNetBad = !!D.localNetBad;
+  if (localNetBad) {
+    pill.className = 'pill down';
+    pill.textContent = '本地网络异常';
+  } else if (overall === 'DEGRADED') {
     pill.className = 'pill unknown';
     pill.textContent = '登录后异常';
   } else if (overall === 'UP' && anyJitter) {
@@ -265,6 +273,15 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   } else {
     pill.className = 'pill ' + stateClass(overall);
     pill.textContent = stateLabel(overall);
+  }
+  if ($('localNetWarn')) {
+    if (localNetBad) {
+      $('localNetDetail').textContent = D.localNetReason || '网络不可用';
+      $('localNetWarn').className = 'warn';
+      if ($('authWarn')) { $('authWarn').className = 'warn warn-auth hidden'; }
+    } else {
+      $('localNetWarn').className = 'warn hidden';
+    }
   }
 
   if (D.notifyConfigured) { $('warn').className = 'warn hidden'; } else { $('warn').className = 'warn'; }
@@ -292,15 +309,19 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   tb.innerHTML = '';
   (D.targets || []).forEach(function (t) {
     var tr = document.createElement('tr');
-    var isJitter = (t.state === 'UP' && (t.fails || 0) > 0);
+    var localNetTarget = !!D.localNetBad && (t.id === 'network' || t.group === 'network');
+    var isJitter = (t.state === 'UP' && (t.fails || 0) > 0) && !localNetTarget;
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    dot.className = 'dot ' + (isJitter ? 'unknown' : stateClass(t.state));
+    dot.className = 'dot ' + (localNetTarget ? 'down' : (isJitter ? 'unknown' : stateClass(t.state)));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode(t.name));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    if (isJitter) {
+    if (localNetTarget) {
+      td2.textContent = '异常（本地网络不可用）';
+      td2.style.color = '#dc2626';
+    } else if (isJitter) {
       td2.textContent = '正常（最近一次异常，待确认）';
       td2.style.color = '#b45309';
     } else {
