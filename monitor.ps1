@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1607,7 +1607,7 @@ function Get-PlatformRunStartFromEvents {
 
 function Update-PlatformRunStats {
     # 平台连续状态起点 + 本轮累计的睡眠/关机空档（以 state 为准，不受 24 小时历史窗口影响）
-    param([datetime]$Now, $State, [string]$Overall, [datetime]$PrevCheck)
+    param([datetime]$Now, $State, [string]$Overall, $PrevCheck)
     $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $sess = Get-SessionDisplay
