@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1787,6 +1787,8 @@ function Write-MonitorDashboard {
         overallSince     = $overallSinceIso
         overallWallText   = $overallWallText
         overallActiveText = $overallActiveText
+        overallActiveSeconds = [long]$timeInfo.activeSeconds
+        overallExcludedSecondsNum = [long]$timeInfo.excludedSeconds
         overallExcludedText = $overallExcludedText
         lastCheck        = ConvertTo-IsoString $State.lastCheck
         lastSuccess      = $lastFullOkIso
@@ -1855,8 +1857,8 @@ function Write-MonitorStatusText {
         $excludedSec = [long]$State.platformExcludedSeconds
         $wallSec = [long][math]::Max(0, ($Now - $since).TotalSeconds)
         $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
-        $durationText = '（平台连续正常 ' + (Format-DurationSeconds -Seconds $wallSec) + '；实际监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
-        if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
+        $durationText = '（已监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
+        if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机/断网 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
         $durationText += '）'
         $lines.Add('本轮状态开始：' + (Format-DtShort $since) + $durationText)
     }

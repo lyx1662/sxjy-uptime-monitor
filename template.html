@@ -37,6 +37,7 @@
   .card .k{color:var(--muted);font-size:12px;margin-bottom:6px;}
   .card .v{font-size:20px;font-weight:700;}
   #overallSince{font-size:18px;white-space:nowrap;}
+  
   .card .s{color:var(--muted);font-size:12px;margin-top:4px;}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
   .panel h2{font-size:15px;margin:0 0 12px;}
@@ -125,7 +126,7 @@
 
   <div class="cards">
     <div class="card"><div class="k">最近一次检测</div><div class="v" id="lastCheck">—</div><div class="s" id="lastCheckAgo">—</div></div>
-    <div class="card"><div class="k">当前状态已持续</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
+    <div class="card"><div class="k">当前状态已持续（已监测）</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
     <div class="card"><div class="k">最近 24 小时可用率</div><div class="v" id="uptime">—</div><div class="s" id="uptimeS">—</div></div>
     <div class="card"><div class="k">最近一次正常</div><div class="v" id="lastSuccess">—</div><div class="s">网站和登录态都正常的时间</div></div>
     <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div></div>
@@ -225,10 +226,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (!d) return '—';
     return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function dur(iso) {
-    var d = parseTime(iso);
-    if (!d) return '—';
-    var ms = Date.now() - d.getTime();
+  function fmtDurationMs(ms) {
     if (ms < 0) ms = 0;
     var min = Math.floor(ms / 60000);
     if (min < 1) return '不到 1 分钟';
@@ -236,6 +234,17 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var h = Math.floor(min / 60);
     if (h < 24) return h + ' 小时 ' + (min % 60) + ' 分钟';
     return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时 ' + (min % 60) + ' 分钟';
+  }
+  function dur(iso) {
+    var d = parseTime(iso);
+    if (!d) return '—';
+    return fmtDurationMs(Date.now() - d.getTime());
+  }
+  function activeText() {
+    var d = parseTime(D.overallSince);
+    if (!d) return '—';
+    var ms = Date.now() - d.getTime() - (Number(D.overallExcludedSecondsNum) || 0) * 1000;
+    return fmtDurationMs(ms);
   }
   function stateLabel(s) { return s === 'UP' ? '正常' : (s === 'DOWN' ? '异常' : (s === 'DEGRADED' ? '登录后异常' : '检测中')); }
   function stateClass(s) { return s === 'UP' ? 'up' : (s === 'DOWN' ? 'down' : (s === 'DEGRADED' ? 'unknown' : 'unknown')); }
@@ -265,9 +274,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   $('lastCheck').textContent = fmt(D.lastCheck);
   $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
   if (D.overallSince) {
-    $('overallSince').textContent = dur(D.overallSince);
-    var sub = '自 ' + fmtShort(D.overallSince) + ' 起 · 实际监测 ' + (D.overallActiveText || '—');
-    if (D.overallExcludedText) { sub += '（睡眠/关机 ' + D.overallExcludedText + ' 未计）'; }
+    $('overallSince').textContent = activeText();
+    var sub = '自 ' + fmtShort(D.overallSince) + ' 起';
+    if (D.overallExcludedText) { sub += ' · 睡眠/关机/断网未计 ' + D.overallExcludedText; }
     $('overallSinceS').textContent = sub;
   }
   if (D.uptime24h === null || D.uptime24h === undefined) {
@@ -597,7 +606,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
     }
     if ($('overallSince')) {
-      $('overallSince').textContent = D.overallSince ? dur(D.overallSince) : (D.overallWallText || '—');
+      $('overallSince').textContent = D.overallSince ? activeText() : (D.overallWallText || '—');
     }
   }
   tickLive();
