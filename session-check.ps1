@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     登录态检查：用已登录的独立 Chrome 配置，模拟“点高中综评专用入口”，
     看最终是进入应用、被扔到“未授权”页、还是掉登录。
@@ -32,6 +32,32 @@ function Write-Out {
         elseif ($Status -eq 'NOAUTH') { $color = 'Red' }
         Write-Host ('结果：' + $Status + '  ' + $Detail) -ForegroundColor $color
         if ($Href) { Write-Host ('最终页面：' + $Href) }
+    }
+    if ($Status -eq 'OK' -and -not $Json) {
+        # 手动测试登录态成功后，顺手把状态写回并刷新看板
+        try {
+            $ssPath = Join-Path $stateDir 'session-state.json'
+            $ss = $null
+            if (Test-Path -LiteralPath $ssPath) {
+                try { $ss = Get-Content -LiteralPath $ssPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ss = $null }
+            }
+            if ($null -eq $ss) {
+                $ss = [pscustomobject]@{ lastCheck = ''; status = ''; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifyAt = ''; detail = ''; href = '' }
+            }
+            foreach ($n in @('lastCheck', 'status', 'cat', 'count', 'lastNotifiedCat', 'lastNotifyAt', 'detail', 'href')) {
+                if ($null -eq $ss.PSObject.Properties[$n]) { $ss | Add-Member -NotePropertyName $n -NotePropertyValue '' }
+            }
+            $ss.lastCheck = (Get-Date).ToString('o')
+            $ss.status = 'OK'
+            $ss.cat = 'OK'
+            $ss.count = 1
+            $ss.detail = '登录后被正常放行进入综评应用。'
+            $ss.href = $Href
+            $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssPath -Encoding UTF8
+        } catch { }
+        try {
+            & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'monitor.ps1') -NoSessionCheck -NoNotify 2>$null | Out-Null
+        } catch { }
     }
     exit $ExitCode
 }
