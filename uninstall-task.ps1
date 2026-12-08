@@ -7,7 +7,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-$taskName = 'SXJY-Monitor'
+$taskName = 'SXJY-Monitor-Beta'
 
 if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false

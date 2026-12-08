@@ -13,7 +13,7 @@ $root = $PSScriptRoot
 $stateDir = Join-Path $root 'state'
 if (-not (Test-Path -LiteralPath $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
 $profileDir = Join-Path $root 'browser-profile'
-$port = 9225
+$port = 9239
 
 function Write-Out {
     param([string]$Status, [string]$Detail, [string]$Href, [int]$ExitCode)
