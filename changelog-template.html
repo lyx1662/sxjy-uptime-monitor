@@ -30,6 +30,8 @@
   .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px;}
   .ver{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:8px;}
   .badge{background:var(--blue);color:#fff;border-radius:999px;padding:3px 10px;font-size:12px;}
+  .badge.beta{background:var(--yellow);}
+  .panel.beta-entry{border-color:var(--yellow);}
   .vtitle{font-size:16px;font-weight:600;}
   .vdate{color:var(--muted);font-size:12px;}
   h3{font-size:13px;margin:12px 0 6px;color:var(--muted);letter-spacing:.5px;}
@@ -85,8 +87,9 @@
     var html = '';
     entries.forEach(function (e) {
       var isCur = (e.version === D.version);
-      html += '<section class="panel' + (isCur ? ' current' : '') + '">';
-      html += '<div class="ver"><span class="badge">v' + esc(e.version) + '</span><span class="vtitle">' + esc(e.title || '') + '</span><span class="vdate">' + esc(e.date || '') + (isCur ? ' · 当前版本' : '') + '</span></div>';
+      var isBeta = !!(e.beta || e.unreleased);
+      html += '<section class="panel' + (isCur ? ' current' : '') + (isBeta ? ' beta-entry' : '') + '">';
+      html += '<div class="ver"><span class="badge' + (isBeta ? ' beta' : '') + '">v' + esc(e.version) + '</span><span class="vtitle">' + esc(e.title || '') + '</span><span class="vdate">' + esc(e.date || '') + (isBeta ? ' · Beta 测试中（未发布）' : '') + (isCur && !isBeta ? ' · 当前版本' : '') + '</span></div>';
       if ((e.added || []).length) {
         html += '<h3>新增 / 改进</h3><ul>';
         e.added.forEach(function (x) { html += '<li>' + esc(x) + '</li>'; });
