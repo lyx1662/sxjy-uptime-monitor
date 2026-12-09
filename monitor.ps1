@@ -2089,6 +2089,14 @@ function Invoke-CheckCycle {
     if ([bool]$state.localNetBad) {
         $state.localNetBad = $false
         $state.localNetReason = ''
+        # 网络恢复的这一轮直接把本地网络监测点标为正常，避免看板出现“顶部正常、圆点仍红”的一轮延迟
+        $tsNet = $state.targets[[string]$netTarget.id]
+        if ($null -ne $tsNet -and [string]$tsNet.state -eq 'DOWN') {
+            $tsNet.state = 'UP'
+            $tsNet.fails = 0
+            $tsNet.lastOk = $now.ToString('o')
+            Add-MonitorEvent $state 'TARGET_UP' ('本地网络 恢复正常（HTTP ' + [int]$tsNet.code + '）')
+        }
         if (-not $script:NoNotifyMode) {
             $title = '【本地网络】已恢复正常'
             $null = Send-RemoteNotifications -Title $title -Body '本地网络已恢复，监测将继续。'
