@@ -1911,9 +1911,9 @@ function Invoke-SessionMonitor {
         try { $ss = Get-Content -LiteralPath $ssFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ss = $null }
     }
     if ($null -eq $ss) {
-        $ss = [pscustomobject]@{ lastCheck = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifyAt = ''; detail = ''; href = '' }
+        $ss = [pscustomobject]@{ lastCheck = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
     }
-    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifyAt')) {
+    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt')) {
         if ($null -eq $ss.PSObject.Properties[$field]) { $ss | Add-Member -NotePropertyName $field -NotePropertyValue '' }
     }
     $last = ConvertTo-DateTimeSafe $ss.lastCheck
