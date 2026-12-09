@@ -37,6 +37,7 @@
   .card .k{color:var(--muted);font-size:12px;margin-bottom:6px;}
   .card .v{font-size:20px;font-weight:700;}
   #overallSince{font-size:18px;white-space:nowrap;}
+  #sessionDetail{text-wrap:balance;}
   
   .card .s{color:var(--muted);font-size:12px;margin-top:4px;}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
@@ -132,7 +133,7 @@
     <div class="card"><div class="k">当前状态已持续（已监测）</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
     <div class="card"><div class="k">最近 24 小时可用率</div><div class="v" id="uptime">—</div><div class="s" id="uptimeS">—</div></div>
     <div class="card"><div class="k">最近一次正常</div><div class="v" id="lastSuccess">—</div><div class="s">网站和登录态都正常的时间</div></div>
-    <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div></div>
+    <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div><div class="s" id="sessionLastCheck" style="margin-top:2px;">—</div></div>
   </div>
 
   <section class="panel">
@@ -611,11 +612,15 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   $('sessionState').textContent = S.label || '—';
   $('sessionState').style.color = S.bad ? '#dc2626' : '#16a34a';
   var sessionDetail = (S.detail || '');
-  if (S.lastCheck) { sessionDetail += (sessionDetail ? ' · ' : '') + '最近检查 ' + fmtShort(S.lastCheck); }
+  if (S.status === 'OK') { sessionDetail = '登录后已正常进入综评'; }
+  var sessionTail = '';
+  if (S.lastCheck) { sessionTail = '最近检查 ' + fmtShort(S.lastCheck); }
   if (D.sessionStale && D.sessionAgeMinutes) {
-    sessionDetail += (sessionDetail ? ' · ' : '') + '⚠️ 登录态检查已 ' + D.sessionAgeMinutes + ' 分钟没有成功更新';
+    var staleText = '⚠️ 登录态检查已 ' + D.sessionAgeMinutes + ' 分钟没有成功更新';
+    sessionTail = sessionTail ? (sessionTail + ' · ' + staleText) : staleText;
   }
   $('sessionDetail').textContent = sessionDetail || '还没有检查';
+  if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = sessionTail || ''; }
 
   // 实时刷新的小细节：当前时间、距今多久、当前状态持续时长，每秒走一次
   function tickLive() {
