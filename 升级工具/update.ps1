@@ -141,6 +141,25 @@ function Main {
     $localVersion = Get-LocalVersion
     Write-Info ('当前本地版本：' + $localVersion)
 
+    # 优先使用放在升级工具目录/项目根目录的离线更新包，完全不需要联网
+    if ([string]::IsNullOrWhiteSpace($ZipPath)) {
+        $autoZipCandidates = @(
+            (Join-Path $scriptDir '新版.zip'),
+            (Join-Path $scriptDir '更新包.zip'),
+            (Join-Path $scriptDir 'update.zip'),
+            (Join-Path $root '新版.zip'),
+            (Join-Path $root '更新包.zip'),
+            (Join-Path $root 'update.zip')
+        )
+        foreach ($candidate in $autoZipCandidates) {
+            if (Test-Path -LiteralPath $candidate) {
+                $ZipPath = $candidate
+                Write-Info ('发现离线更新包，将直接使用：' + $candidate)
+                break
+            }
+        }
+    }
+
     $targetVersion = ''
     $zipToUse = ''
     $release = $null
