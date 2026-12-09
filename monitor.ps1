@@ -1905,7 +1905,7 @@ function Invoke-SessionMonitor {
     if ($null -eq $ss) {
         $ss = [pscustomobject]@{ lastCheck = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifyAt = ''; detail = ''; href = '' }
     }
-    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifyAt')) {
+    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt')) {
         if ($null -eq $ss.PSObject.Properties[$field]) { $ss | Add-Member -NotePropertyName $field -NotePropertyValue '' }
     }
     $last = ConvertTo-DateTimeSafe $ss.lastCheck
@@ -1963,13 +1963,18 @@ function Invoke-SessionMonitor {
     $cooldownOk = ($null -eq $lastNotifyAt) -or (($Now - $lastNotifyAt).TotalMinutes -ge 15)
     $lastNotifiedCat = [string]$ss.lastNotifiedCat
     if ([string]::IsNullOrEmpty($lastNotifiedCat)) { $lastNotifiedCat = 'OK' }
+    $lastNotifiedStatus = [string]$ss.lastNotifiedStatus
+    $statusChangedSinceNotify = ($lastNotifiedStatus -ne $status)
+    $wasLocalNotified = ($lastNotifiedStatus -in @('EXPIRED', 'NOSESSION'))
 
     $notify = $false
     if ($cat -eq 'BAD') {
         if ($status -in @('EXPIRED', 'NOSESSION')) {
-            $notify = ($prevStatus -ne $status)
+            $notify = ($prevStatus -ne $status) -and $statusChangedSinceNotify
         } else {
-            $notify = ($count -ge 2) -and ($lastNotifiedCat -ne 'BAD') -and $cooldownOk
+            # 平台侧异常：即使用户之前收到过“会话失效”，只要具体原因变了也要提醒
+            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and `
+                ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk)
         }
     } else {
         $notify = ($count -ge 2) -and ($lastNotifiedCat -eq 'BAD') -and $cooldownOk
@@ -2007,6 +2012,7 @@ function Invoke-SessionMonitor {
         Write-MonitorLog 'SESSION' ($title + ' | ' + [string]$res.detail)
         Add-MonitorEvent $State 'NOTIFY' ('发送登录态通知：' + $title)
         $ss.lastNotifiedCat = $cat
+        $ss.lastNotifiedStatus = $status
         $ss.lastNotifyAt = $Now.ToString('o')
         Write-Host ('[' + (Format-DtShort $Now) + '] 登录态通知：' + $status + ' / ' + $title) -ForegroundColor Cyan
     }
