@@ -1,7 +1,7 @@
 {
-  "version": "2.0.0-beta.7",
+  "version": "2.0.0-beta.8",
   "buildDate": "2026-12-06",
-  "updatedAt": "2026-12-09T20:12:19.3009424+08:00",
+  "updatedAt": "2026-12-09T22:40:58.8357083+08:00",
   "entries": [
     {
       "version": "1.0.0",
@@ -407,6 +407,19 @@
         "补上 session-state 缺失的 lastNotifiedStatus 字段",
         "修复平台恢复后每轮重复发送“已恢复正常”邮件的问题",
         "清理 Beta 测试事件里重复的恢复通知"
+      ],
+      "fixed": []
+    },
+    {
+      "version": "2.0.0-beta.8",
+      "date": "2026-12-09 22:40",
+      "title": "普通用户一键更新工具（Beta）",
+      "added": [
+        "新增 升级工具\\检查更新.cmd：一键检查最新正式版并更新",
+        "更新前自动备份程序，更新后自动自检，失败自动回滚",
+        "自动保留 config.json / state / logs / browser-profile 和登录态",
+        "网络不通时支持手动选择已下载的 ZIP",
+        "README 和升级说明补充普通用户更新方法"
       ],
       "fixed": []
     }
