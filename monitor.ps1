@@ -1983,7 +1983,8 @@ function Invoke-SessionMonitor {
             $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk)
         }
     } else {
-        $notify = ($count -ge 2) -and ($lastNotifiedCat -eq 'BAD') -and $cooldownOk
+        # 恢复通知不再受 15 分钟冷却影响：连续 2 次正常就及时通知
+        $notify = ($count -ge 2) -and ($lastNotifiedCat -eq 'BAD')
     }
 
     if ($notify) {
@@ -2062,7 +2063,36 @@ function Invoke-CheckCycle {
     $netOk = $true
     if ($null -ne $netTarget) {
         $netOk = [bool]$evalMap[[string]$netTarget.id].Pass
-        Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+        if (-not $netOk) {
+            # 单个网络探测可能偶发超时：如果平台监测点仍然可达，说明网络实际是通的，
+            # 不要误报“本地网络异常”，也不要跳过这一轮平台判定。
+            $platformReachable = $false
+            foreach ($p in $targets) {
+                if ([string]$p.id -eq [string]$netTarget.id) { continue }
+                if ((Get-CfgValue $p 'critical' $true) -eq $false) { continue }
+                $pe = $evalMap[[string]$p.id]
+                if ($null -ne $pe -and [bool]$pe.Pass) { $platformReachable = $true; break }
+            }
+            if ($platformReachable) {
+                $tsNet = $state.targets[[string]$netTarget.id]
+                if ($null -eq $tsNet) {
+                    $tsNet = [pscustomobject]@{ state = 'UP'; fails = 0; ok = 1; code = 0; ms = 0; reason = ''; lastCheck = ''; lastOk = '' }
+                    $state.targets[[string]$netTarget.id] = $tsNet
+                }
+                $tsNet.state = 'UP'
+                $tsNet.fails = 0
+                $tsNet.ok = [math]::Max(1, [int]$tsNet.ok)
+                $tsNet.reason = ''
+                $tsNet.lastCheck = $now.ToString('o')
+                $tsNet.lastOk = $now.ToString('o')
+                $netOk = $true
+                Write-MonitorLog 'WARN' '本地网络探测超时，但平台监测点可达，按网络正常处理'
+            } else {
+                Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+            }
+        } else {
+            Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+        }
     }
     if (-not $netOk) {
         $reason = [string]$evalMap[[string]$netTarget.id].Reason
