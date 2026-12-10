@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1974,7 +1974,7 @@ function Invoke-SessionMonitor {
         } else {
             # 平台侧异常：即使用户之前收到过“会话失效”，只要具体原因变了也要提醒
             $notify = ($count -ge 2) -and $statusChangedSinceNotify -and `
-                ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk)
+                ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('NOAUTH', 'ERROR')))
         }
     } else {
         # 恢复通知不再受 15 分钟冷却影响：连续 2 次正常就及时通知
