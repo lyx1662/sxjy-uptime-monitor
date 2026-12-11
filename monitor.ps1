@@ -859,6 +859,9 @@ function Update-TargetState {
     } else {
         $ts.fails = [int]$ts.fails + 1
         $ts.ok = 0
+        if ([int]$ts.fails -eq 1) {
+            Write-MonitorLog 'WARN' ('监测点首次失败：' + $Target.name + '（HTTP ' + $Eval.Code + ': ' + $Eval.Reason + '）')
+        }
         if ([string]$ts.state -ne 'DOWN') {
             $failureThreshold = [int](Get-CfgValue $script:Config 'failureThreshold' 2)
             if ([int]$ts.fails -ge $failureThreshold) {
