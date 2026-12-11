@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -1606,7 +1606,7 @@ function Update-PlatformRunStats {
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $sess = Get-SessionDisplay
     $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
-    $currentStatus = [string]$combined.platformStatus
+    $currentStatus = [string]$combined.overall
     $prevStatus = [string]$State.platformStatus
     $prevRun = ConvertTo-DateTimeSafe $State.platformSince
 
@@ -1627,7 +1627,6 @@ function Update-PlatformRunStats {
     if ($null -eq $prevRun -or $prevStatus -ne $currentStatus) {
         # 平台状态发生变化：新一轮从变化点重新开始，空档归零
         $runStart = $Now
-        if ($null -ne $combined.since) { $runStart = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combined.since).LocalDateTime }
         $State.platformSince = $runStart.ToString('o')
         $State.platformStatus = $currentStatus
         $State.platformExcludedSeconds = 0
@@ -1977,8 +1976,8 @@ function Invoke-SessionMonitor {
             $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('NOAUTH', 'ERROR')))
         }
     } else {
-        # 恢复通知不再受 15 分钟冷却影响：连续 2 次正常就及时通知
-        $notify = ($count -ge 2) -and ($lastNotifiedCat -eq 'BAD')
+        # 恢复通知不再受 15 分钟冷却影响；本机会话失效恢复时第一次正常就通知
+        $notify = ($lastNotifiedCat -eq 'BAD') -and (($count -ge 2) -or ($lastNotifiedStatus -in @('EXPIRED', 'NOSESSION')))
     }
 
     if ($notify) {
@@ -2008,7 +2007,8 @@ function Invoke-SessionMonitor {
 
         if (-not $script:NoNotifyMode) {
             $null = Send-RemoteNotifications -Title $title -Body $body
-            Show-LocalToast -Title $title -Text ([string]$res.detail) -Level 'down'
+            $sessionLevel = if ($cat -eq 'BAD') { 'down' } else { 'info' }
+            Show-LocalToast -Title $title -Text ([string]$res.detail) -Level $sessionLevel
         }
         Write-MonitorLog 'SESSION' ($title + ' | ' + [string]$res.detail)
         Add-MonitorEvent $State 'NOTIFY' ('发送登录态通知：' + $title)
@@ -2159,9 +2159,20 @@ function Invoke-CheckCycle {
     $state.lastCheck = $now.ToString('o')
     if ($overall -eq 'UP') { $state.lastSuccess = $now.ToString('o') }
 
+    # 如果只是“综评平台入口”单独返回 404，其他关键监测点都正常，
+    # 按“平台登录入口异常”处理，图表标橙色，不把整个网站标成红色故障。
+    $entry404 = $false
+    if ($overall -eq 'DOWN') {
+        $failingNow = @(Get-RelevantFailing -State $state)
+        if ($failingNow.Count -eq 1 -and [string]$failingNow[0].id -eq 'zhszpj_entry') {
+            $tsEntry = $state.targets['zhszpj_entry']
+            if ($null -ne $tsEntry -and [int]$tsEntry.code -eq 404) { $entry404 = $true }
+        }
+    }
     $histMark = '?'
     if ($overall -eq 'UP') { $histMark = 'U' }
-    elseif ($overall -eq 'DOWN') { $histMark = 'D' }
+    elseif ($overall -eq 'DOWN' -and -not $entry404) { $histMark = 'D' }
+    elseif ($overall -eq 'DOWN' -and $entry404) { $histMark = 'U' }
     $state.history = @($state.history) + @([pscustomobject]@{ t = $now.ToString('o'); o = $histMark })
     $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
     $cut = $now.AddHours(-$historyHours)
@@ -2235,6 +2246,7 @@ function Invoke-CheckCycle {
     $sessionDisplayNow = Get-SessionDisplay
     if ([bool]$sessionDisplayNow.platformBad) { $sessionMarkNow = 'P' }
     elseif ([bool]$sessionDisplayNow.localBad) { $sessionMarkNow = 'L' }
+    if ($entry404) { $sessionMarkNow = 'P' }
     Add-MonitorHistoryRecord -Mark $histMark -SessionMark $sessionMarkNow
 
     # 每日统计（月度可用性用）
