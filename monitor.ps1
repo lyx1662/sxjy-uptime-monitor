@@ -1409,23 +1409,17 @@ function Send-RemoteNotifications {
 function Show-LocalToast {
     param([string]$Title, [string]$Text, [string]$Level = 'info')
     if (-not [bool](Get-CfgValue $script:NotifyCfg 'localToast' $true)) { return }
+    $balloonText = $Text
+    if ($balloonText.Length -gt 500) { $balloonText = $balloonText.Substring(0, 497) + '...' }
+
+    # 计划任务在后台隐藏运行，托盘气泡有时会被 Windows 通知设置/专注助手静默吞掉；
+    # 这里优先用 WScript.Popup 弹一个自动关闭的窗口，确保本机一定能看到。
     try {
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $icon = [System.Drawing.SystemIcons]::Information
-        if ($Level -eq 'down') { $icon = [System.Drawing.SystemIcons]::Error }
-        $balloonText = $Text
-        if ($balloonText.Length -gt 250) { $balloonText = $balloonText.Substring(0, 247) + '...' }
-        $ni = New-Object System.Windows.Forms.NotifyIcon
-        $ni.Icon = $icon
-        $ni.Text = '综评平台监测'
-        $ni.BalloonTipTitle = $Title
-        $ni.BalloonTipText = $balloonText
-        $ni.Visible = $true
-        $ni.ShowBalloonTip(8000)
-        Start-Sleep -Milliseconds 6500
-        $ni.Visible = $false
-        $ni.Dispose()
+        $sh = New-Object -ComObject WScript.Shell
+        $icon = 64
+        if ($Level -eq 'down') { $icon = 16 }
+        $null = $sh.Popup($balloonText, 8, $Title, $icon)
+        Write-MonitorLog 'INFO' '本机弹窗已显示（WScript.Popup）'
     } catch {
         Write-MonitorLog 'WARN' ('本机弹窗失败：' + $_.Exception.Message)
     }
