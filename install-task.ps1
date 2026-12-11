@@ -37,7 +37,7 @@ if (-not $pwshPath -or -not (Test-Path -LiteralPath $pwshPath)) {
 $vbsPath = Join-Path $root 'run-hidden.vbs'
 $vbs = @"
 Set sh = CreateObject("WScript.Shell")
-sh.Run """$pwshPath"" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$root\monitor.ps1""", 0, False
+sh.Run """$pwshPath"" -NoProfile -Sta -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$root\monitor.ps1""", 0, False
 "@
 [System.IO.File]::WriteAllText($vbsPath, $vbs, [System.Text.Encoding]::ASCII)
 
