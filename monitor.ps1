@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -2021,6 +2021,7 @@ function Invoke-SessionMonitor {
         Write-Host ('[' + (Format-DtShort $Now) + '] 登录态通知：' + $status + ' / ' + $title) -ForegroundColor Cyan
     }
 
+    if (-not $notify -and $status -eq 'OK') { $ss.lastNotifiedStatus = 'OK' }
     $ss.lastCheck = $Now.ToString('o')
     $ss.status = $status
     $ss.cat = $cat
@@ -2256,7 +2257,7 @@ function Invoke-CheckCycle {
     Update-DailyStats -Now $now -HttpMark $histMark -SessionMark $sessionMarkNow
 
     # 平台连续状态起点 + 睡眠/关机空档累计（跨多次睡眠累计，状态变化时重置）
-    Update-PlatformRunStats -Now $now -State $state -Overall $overall -PrevCheck $prevCheckBefore
+    Update-PlatformRunStats -Now (Get-Date) -State $state -Overall $overall -PrevCheck $prevCheckBefore
 
     # 磁盘占用检查（默认 6 小时一次，超过 1GB 自动清理缓存 / 旧日志 / 旧事件）
     Invoke-MonitorCleanup -Now $now -State $state

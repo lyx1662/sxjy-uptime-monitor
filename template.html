@@ -121,7 +121,7 @@
     ⚠️ 网站各监测点正常，但登录后访问“高中综评入口”异常：<span id="authWarnDetail"></span>
   </div>
   <div id="localNetWarn" class="warn hidden" style="border-color:#ffa39e;background:#fff1f0;color:#a8071a;">
-    ⚠️ 本地网络异常（<span id="localNetDetail"></span>），本轮暂停平台判定；这是本机网络问题，不是平台故障喵。
+    ⚠️ 本地网络异常（<span id="localNetDetail"></span>），本轮暂停平台判定，当前平台状态未知。
   </div>
   <div id="warn" class="warn hidden">
     ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
@@ -349,17 +349,18 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var tr = document.createElement('tr');
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    dot.className = 'dot ' + (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown'));
+    var rowUnknown = !!localNetBad;
+    dot.className = 'dot ' + (rowUnknown ? 'unknown' : (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown')));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode('登录后访问综评应用（模拟点击）'));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    td2.textContent = S.label || '—';
-    if (S.bad) { td2.style.color = '#dc2626'; }
+    td2.textContent = rowUnknown ? '未知（本地网络异常）' : (S.label || '—');
+    if (!rowUnknown && S.bad) { td2.style.color = '#dc2626'; }
     tr.appendChild(td2);
     var td3 = document.createElement('td'); td3.textContent = '—'; tr.appendChild(td3);
     var td4 = document.createElement('td'); td4.textContent = '—'; tr.appendChild(td4);
-    var td5 = document.createElement('td'); td5.textContent = fmtShort(S.lastCheck); td5.className = 'muted'; tr.appendChild(td5);
+    var td5 = document.createElement('td'); td5.textContent = rowUnknown ? '—' : fmtShort(S.lastCheck); td5.className = 'muted'; tr.appendChild(td5);
     tb.appendChild(tr);
   })();
 
@@ -621,6 +622,16 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   }
   $('sessionDetail').textContent = sessionDetail || '还没有检查';
   if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = sessionTail || ''; }
+  if (localNetBad) {
+    $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '本地网络异常，无法判断登录态';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = ''; }
+  } else if (overall === 'DOWN') {
+    // 网站整体故障时，优先显示故障本身，不展示过期的登录态提醒
+    $('authWarn').className = 'warn warn-auth hidden';
+  }
 
   // 实时刷新的小细节：当前时间、距今多久、当前状态持续时长，每秒走一次
   function tickLive() {
