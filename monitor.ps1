@@ -1962,7 +1962,7 @@ function Invoke-SessionMonitor {
     $status = [string]$res.status
     if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')) {
         # 检测工具自身的问题，不当作平台故障：只记录尝试时间，保留上次成功检查时间
-        $ss.lastAttempt = $Now.ToString('o')
+        $ss.lastAttempt = (Get-Date).ToString('o')
         try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         Write-MonitorLog 'INFO' ('登录态检查跳过（工具自身问题）：' + [string]$res.detail)
         return
@@ -2045,8 +2045,8 @@ function Invoke-SessionMonitor {
     }
 
     if (-not $notify -and $status -eq 'OK') { $ss.lastNotifiedStatus = 'OK' }
-    $ss.lastCheck = $Now.ToString('o')
-    $ss.lastAttempt = $Now.ToString('o')
+    $ss.lastCheck = (Get-Date).ToString('o')
+    $ss.lastAttempt = $ss.lastCheck
     $ss.status = $status
     $ss.cat = $cat
     $ss.count = $count
