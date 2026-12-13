@@ -349,13 +349,15 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var tr = document.createElement('tr');
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    var rowUnknown = !!localNetBad;
+    var rowUnknown = !!localNetBad || overall === 'DOWN' || !!D.sessionStale;
     dot.className = 'dot ' + (rowUnknown ? 'unknown' : (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown')));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode('登录后访问综评应用（模拟点击）'));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    td2.textContent = rowUnknown ? '未知（本地网络异常）' : (S.label || '—');
+    td2.textContent = rowUnknown
+      ? (localNetBad ? '未知（本地网络异常）' : (overall === 'DOWN' ? '未知（网站故障）' : '未知（检查数据过期）'))
+      : (S.label || '—');
     if (!rowUnknown && S.bad) { td2.style.color = '#dc2626'; }
     tr.appendChild(td2);
     var td3 = document.createElement('td'); td3.textContent = '—'; tr.appendChild(td3);
@@ -629,8 +631,16 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     $('sessionDetail').textContent = '本地网络异常，无法判断登录态';
     if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = ''; }
   } else if (overall === 'DOWN') {
-    // 网站整体故障时，优先显示故障本身，不展示过期的登录态提醒
+    // 网站整体故障时，优先显示故障本身，不展示可能过期的登录态结果
     $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '网站当前故障，无法判断登录后状态';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = S.lastCheck ? ('最近检查 ' + fmtShort(S.lastCheck)) : ''; }
+  } else if (D.sessionStale) {
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '登录态检查数据已过期，无法判断';
   }
 
   // 实时刷新的小细节：当前时间、距今多久、当前状态持续时长，每秒走一次

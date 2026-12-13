@@ -134,6 +134,8 @@ function New-MonitorState {
         localNetBad        = $false
         localNetReason     = ''
         localNetNotifiedAt = $null
+        localNetSince      = $null
+        lastSessionBad     = $false
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
         suppressUntil      = $null
@@ -160,7 +162,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'localNetSince', 'lastSessionBad', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -1611,6 +1613,9 @@ function Update-PlatformRunStats {
     $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
     $currentStatus = [string]$combined.overall
     $prevStatus = [string]$State.platformStatus
+    $sessionBadNow = [bool]$sess.bad
+    $sessionChanged = ($sessionBadNow -ne [bool]$State.lastSessionBad)
+    $State.lastSessionBad = $sessionBadNow
     $prevRun = ConvertTo-DateTimeSafe $State.platformSince
 
     # 首次启用 / 旧状态没有记录平台状态：用事件日志还原真实起点，保留已累计空档
@@ -1630,6 +1635,10 @@ function Update-PlatformRunStats {
     if ($null -eq $prevRun -or $prevStatus -ne $currentStatus) {
         # 平台状态发生变化：新一轮从变化点重新开始，空档归零
         $runStart = $Now
+        if ($sessionChanged) {
+            $sessTime = ConvertTo-DateTimeSafe $sess.lastCheck
+            if ($null -ne $sessTime) { $runStart = $sessTime }
+        }
         $State.platformSince = $runStart.ToString('o')
         $State.platformStatus = $currentStatus
         $State.platformExcludedSeconds = 0
@@ -1718,8 +1727,13 @@ function Write-MonitorDashboard {
     $overallWallText = ''
     $stateSince = ConvertTo-DateTimeSafe $State.platformSince
     if ($null -ne $stateSince) {
-        $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
-        $wallSec = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds)
+        $activeEnd = $Now
+        if ([bool]$State.localNetBad) {
+            $localSince = ConvertTo-DateTimeSafe $State.localNetSince
+            if ($null -ne $localSince -and $localSince -gt $stateSince) { $activeEnd = $localSince }
+        }
+        $nowMs = [DateTimeOffset]::new($activeEnd).ToUnixTimeMilliseconds()
+        $wallSec = [long][math]::Max(0, ($activeEnd - $stateSince).TotalSeconds)
         $overallWallText = Format-DurationSeconds -Seconds $wallSec
         $excludedSec = [long]$State.platformExcludedSeconds
         $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
@@ -2097,6 +2111,7 @@ function Invoke-CheckCycle {
         $first = -not [bool]$state.localNetBad
         $state.localNetBad = $true
         $state.localNetReason = $reason
+        if ([string]::IsNullOrWhiteSpace([string]$state.localNetSince)) { $state.localNetSince = $now.ToString('o') }
         # 不更新 lastCheck：保留最后一次成功检测时间，供恢复时计算断网空档
         Add-MonitorEvent $state 'LOCAL_NET' ('本地网络异常（' + $reason + '），本轮暂停平台判定')
         $state.history = @($state.history) + @([pscustomobject]@{ t = $now.ToString('o'); o = '?' })
@@ -2121,6 +2136,7 @@ function Invoke-CheckCycle {
     if ([bool]$state.localNetBad) {
         $state.localNetBad = $false
         $state.localNetReason = ''
+        $state.localNetSince = $null
         # 网络恢复的这一轮直接把本地网络监测点标为正常，避免看板出现“顶部正常、圆点仍红”的一轮延迟
         $tsNet = $state.targets[[string]$netTarget.id]
         if ($null -ne $tsNet -and [string]$tsNet.state -eq 'DOWN') {
