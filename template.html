@@ -270,6 +270,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   if (localNetBad) {
     pill.className = 'pill down';
     pill.textContent = '本地网络异常';
+  } else if (overall === 'DOWN') {
+    pill.className = 'pill down';
+    pill.textContent = '异常';
   } else if (S.status === 'BUSY') {
     pill.className = 'pill unknown';
     pill.textContent = '平台繁忙';

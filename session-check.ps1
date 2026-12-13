@@ -154,8 +154,8 @@ if ($text -match '密码登录|短信登录' -or $href -match '/user/elogin') {
 if ($text -match '404|页面不存在|页面未找到|Not Found|访问的页面不存在') {
     Write-Out -Status 'ERROR' -Detail '返回了 404 页面（平台接口 / 页面异常）。' -Href $href -ExitCode 4
 }
-if ($text -match '发生错误|抱歉，您要访问的页面目前无法访问|nginx') {
-    Write-Out -Status 'ERROR' -Detail '综评应用报错（nginx 错误页），后端可能正在故障。' -Href $href -ExitCode 4
+if ($text -match 'SORRY|对不起，出错|有错误发生|出错了|抱歉，您要访问的页面目前无法访问|nginx') {
+    Write-Out -Status 'ERROR' -Detail '综评应用返回了官方错误页（页面提示出错），后端可能正在故障。' -Href $href -ExitCode 4
 }
 if ($href -match 'DoSamlSso' -or $href -match '/user/forward') {
     Write-Out -Status 'ERROR' -Detail '单点登录流程没有走完（停在跳转页）。' -Href $href -ExitCode 4
