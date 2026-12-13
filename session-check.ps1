@@ -101,6 +101,10 @@ $nodeScript = Join-Path $root 'browser-session-check.js'
 $outFile = Join-Path $stateDir '_session-check.json'
 if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force }
 
+# 登录态检查默认只检查“现有会话还能不能打开填报页”，不主动清空综评应用会话，
+# 避免每 6 分钟重新走 SSO、反而自己触发官方的登录人数限制。
+$env:SKIP_FRESH_HANDOFF = '1'
+
 if (-not $Json) { Write-Host '正在启动 Chrome 检查登录态（大约需要 1 分钟，请稍候）…' -ForegroundColor Cyan }
 $proc = $null
 try {
@@ -117,11 +121,20 @@ try {
     ) -PassThru -WindowStyle Hidden -RedirectStandardOutput $chromeOut -RedirectStandardError $chromeErr
 
     Start-Sleep -Seconds 2
-    $raw = & $node.Source $nodeScript $port $outFile 2>$null
-    if (-not (Test-Path -LiteralPath $outFile)) {
+    $page = $null
+    for ($try = 1; $try -le 2; $try++) {
+        if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+        $raw = & $node.Source $nodeScript $port $outFile 2>$null
+        if (Test-Path -LiteralPath $outFile) {
+            $candidate = Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $page = $candidate
+            if ([string]$candidate.status -eq 'OK') { break }
+        }
+        if ($try -lt 2) { Start-Sleep -Seconds 4 }
+    }
+    if ($null -eq $page) {
         Write-Out -Status 'ERROR' -Detail '登录态检查没有返回结果（Chrome 可能没起来）' -Href '' -ExitCode 4
     }
-    $page = Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 | ConvertFrom-Json
 } finally {
     if ($null -ne $proc) { try { taskkill /PID $proc.Id /T /F 2>$null | Out-Null } catch { } }
     # 清理可能残留的、使用本监测配置的 Chrome 子进程
@@ -131,6 +144,7 @@ try {
             ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
     } catch { }
     if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
+    Remove-Item Env:\SKIP_FRESH_HANDOFF -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $stateDir '_chrome-out.log'), (Join-Path $stateDir '_chrome-err.log') -Force -ErrorAction SilentlyContinue
     if ($null -ne $lock) { try { $lock.Dispose() } catch { } }
 }
