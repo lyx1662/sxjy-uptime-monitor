@@ -1458,10 +1458,11 @@ function Get-SessionDisplay {
         'OK' { $label = '正常' }
         'NOAUTH' { $label = '登录后未授权' }
         'ERROR' { $label = '登录后访问异常' }
+        'BUSY' { $label = '平台繁忙（登录人数较多）' }
         'EXPIRED' { $label = '登录会话失效' }
         'NOSESSION' { $label = '未配置登录会话' }
     }
-    $platformBad = ($status -in @('NOAUTH', 'ERROR'))
+    $platformBad = ($status -in @('NOAUTH', 'ERROR', 'BUSY'))
     $localBad = ($status -in @('EXPIRED', 'NOSESSION'))
     $bad = ($platformBad -or $localBad)
     return [pscustomobject]@{
@@ -1976,7 +1977,7 @@ function Invoke-SessionMonitor {
     $prevCat = [string]$ss.cat
     if ([string]::IsNullOrEmpty($prevCat)) {
         $prevCat = 'OK'
-        if ($prevStatus -in @('NOAUTH', 'ERROR', 'EXPIRED', 'NOSESSION')) { $prevCat = 'BAD' }
+        if ($prevStatus -in @('NOAUTH', 'ERROR', 'BUSY', 'EXPIRED', 'NOSESSION')) { $prevCat = 'BAD' }
     }
     $count = 1
     if ($cat -eq $prevCat) { $count = [int]$ss.count + 1 }
@@ -1994,7 +1995,7 @@ function Invoke-SessionMonitor {
         if ($status -in @('EXPIRED', 'NOSESSION')) {
             $notify = ($prevStatus -ne $status) -and $statusChangedSinceNotify
         } else {
-            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('OK', 'NOAUTH', 'ERROR')))
+            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('OK', 'NOAUTH', 'ERROR', 'BUSY')))
         }
     } else {
         # 恢复通知不再受 15 分钟冷却影响；本机会话失效恢复时第一次正常就通知
@@ -2007,6 +2008,7 @@ function Invoke-SessionMonitor {
             'EXPIRED'   = '【综评平台】登录会话失效，请更新'
             'NOSESSION' = '【综评平台】还没有登录会话'
             'ERROR'     = '【综评平台】登录态检测异常'
+            'BUSY'      = '【综评平台】平台繁忙（登录人数较多）'
             'OK'        = '【综评平台】登录后已恢复正常'
         }
         $title = [string]$titles[$status]
