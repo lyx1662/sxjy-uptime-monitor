@@ -338,7 +338,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     td4.textContent = t.ms ? (t.ms + ' ms') : '—';
     tr.appendChild(td4);
     var td5 = document.createElement('td');
-    td5.textContent = isJitter ? fmtShort(t.lastCheck) : fmtShort(t.lastOk);
+    td5.textContent = (t.state === 'DOWN' || isJitter) ? fmtShort(t.lastCheck) : fmtShort(t.lastOk);
     td5.className = 'muted';
     tr.appendChild(td5);
     tb.appendChild(tr);
