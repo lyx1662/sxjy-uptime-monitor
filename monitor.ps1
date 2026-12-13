@@ -1992,7 +1992,7 @@ function Invoke-SessionMonitor {
         if ($status -in @('EXPIRED', 'NOSESSION')) {
             $notify = ($prevStatus -ne $status) -and $statusChangedSinceNotify
         } else {
-            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('NOAUTH', 'ERROR')))
+            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('OK', 'NOAUTH', 'ERROR')))
         }
     } else {
         # 恢复通知不再受 15 分钟冷却影响；本机会话失效恢复时第一次正常就通知
@@ -2136,6 +2136,7 @@ function Invoke-CheckCycle {
     }
 
     if ([bool]$state.localNetBad) {
+        $localNetStart = ConvertTo-DateTimeSafe $state.localNetSince
         $state.localNetBad = $false
         $state.localNetReason = ''
         $state.localNetSince = $null
@@ -2153,8 +2154,9 @@ function Invoke-CheckCycle {
             Show-LocalToast -Title $title -Text '本地网络已恢复' -Level 'info'
         }
         Add-MonitorEvent $state 'NOTIFY' '发送本地网络通知：本地网络已恢复'
-        if ($null -ne $prevCheckBefore) {
-            $gapSec = [long](($now - $prevCheckBefore).TotalSeconds)
+        if ($null -ne $prevCheckBefore -or $null -ne $localNetStart) {
+            $gapFrom = if ($null -ne $localNetStart) { $localNetStart } else { $prevCheckBefore }
+            $gapSec = [long](($now - $gapFrom).TotalSeconds)
             if ($gapSec -gt 0) { $state.platformExcludedSeconds = [long]$state.platformExcludedSeconds + $gapSec }
         }
         $prevCheckBefore = $now
