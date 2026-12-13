@@ -768,6 +768,8 @@ function Invoke-WebProbe {
             $result.Error = '请求超时（超过 ' + $TimeoutSec + ' 秒）'
         } elseif ($result.Error -match 'canceled|cancelled|已取消') {
             $result.Error = '请求超时（超过 ' + $TimeoutSec + ' 秒）'
+        } elseif ($result.Error -match 'thread exit|I/O operation|I/O 操作|已中止') {
+            $result.Error = '连接被中断（服务器或网络提前断开连接）'
         }
     } finally {
         if ($null -ne $response) { $response.Dispose() }
