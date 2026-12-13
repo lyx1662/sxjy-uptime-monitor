@@ -38,6 +38,11 @@
   .card .v{font-size:20px;font-weight:700;}
   #overallSince{font-size:18px;white-space:nowrap;}
   #sessionDetail{text-wrap:balance;}
+  @media (min-width:1100px){
+    .cards{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(270px,1.3fr);}
+    .card:last-child .v{font-size:18px;white-space:nowrap;}
+    .card:nth-child(1) .v{font-size:18px;white-space:nowrap;}
+  }
   
   .card .s{color:var(--muted);font-size:12px;margin-top:4px;}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
