@@ -1926,13 +1926,16 @@ function Invoke-SessionMonitor {
         try { $ss = Get-Content -LiteralPath $ssFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ss = $null }
     }
     if ($null -eq $ss) {
-        $ss = [pscustomobject]@{ lastCheck = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
+        $ss = [pscustomobject]@{ lastCheck = ''; lastAttempt = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
     }
-    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt')) {
+    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt', 'lastAttempt')) {
         if ($null -eq $ss.PSObject.Properties[$field]) { $ss | Add-Member -NotePropertyName $field -NotePropertyValue '' }
     }
     $last = ConvertTo-DateTimeSafe $ss.lastCheck
-    if ($null -ne $last -and ($Now - $last).TotalMinutes -lt 5) { return }
+    $lastAttempt = ConvertTo-DateTimeSafe $ss.lastAttempt
+    $lastGate = $last
+    if ($null -ne $lastAttempt -and ($null -eq $lastGate -or $lastAttempt -gt $lastGate)) { $lastGate = $lastAttempt }
+    if ($null -ne $lastGate -and ($Now - $lastGate).TotalMinutes -lt 5) { return }
 
     if (-not (Test-Path -LiteralPath $profileDir)) {
         $res = [pscustomobject]@{ status = 'NOSESSION'; detail = '还没有登录会话：请双击“更新登录会话.cmd”登录一次'; href = '' }
@@ -1958,8 +1961,8 @@ function Invoke-SessionMonitor {
 
     $status = [string]$res.status
     if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')) {
-        # 检测工具自身的问题，不当作平台故障：只记录，不报警
-        $ss.lastCheck = $Now.ToString('o')
+        # 检测工具自身的问题，不当作平台故障：只记录尝试时间，保留上次成功检查时间
+        $ss.lastAttempt = $Now.ToString('o')
         try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         Write-MonitorLog 'INFO' ('登录态检查跳过（工具自身问题）：' + [string]$res.detail)
         return
@@ -2043,6 +2046,7 @@ function Invoke-SessionMonitor {
 
     if (-not $notify -and $status -eq 'OK') { $ss.lastNotifiedStatus = 'OK' }
     $ss.lastCheck = $Now.ToString('o')
+    $ss.lastAttempt = $Now.ToString('o')
     $ss.status = $status
     $ss.cat = $cat
     $ss.count = $count
