@@ -626,8 +626,24 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   }
   $('sessionState').textContent = S.label || '—';
   $('sessionState').style.color = S.bad ? '#dc2626' : '#16a34a';
-  var sessionDetail = (S.detail || '');
-  if (S.status === 'OK') { sessionDetail = '登录后已正常进入综评'; }
+  var rawSessionDetail = (S.detail || '');
+  var sessionDetail = rawSessionDetail;
+  if (S.status === 'OK') {
+    sessionDetail = '登录后已正常进入综评';
+  } else if (S.status === 'NOAUTH') {
+    sessionDetail = '账号未被授权访问综评应用';
+  } else if (S.status === 'BUSY') {
+    sessionDetail = '登录人数较多，暂时限流';
+  } else if (S.status === 'EXPIRED') {
+    sessionDetail = '需要重新更新登录会话';
+  } else if (S.status === 'NOSESSION') {
+    sessionDetail = '还没有登录会话';
+  } else if (S.status === 'ERROR') {
+    if (/404|页面不存在|Not Found/i.test(rawSessionDetail)) { sessionDetail = '登录入口返回 404'; }
+    else if (/nginx|SORRY|出错|错误页/i.test(rawSessionDetail)) { sessionDetail = '官方页面报错，后端异常'; }
+    else if (/单点|跳转|forward/i.test(rawSessionDetail)) { sessionDetail = '登录跳转未完成'; }
+    else { sessionDetail = '登录后访问异常'; }
+  }
   var sessionTail = '';
   if (S.lastCheck) { sessionTail = '最近检查 ' + fmtShort(S.lastCheck); }
   if (D.sessionStale && D.sessionAgeMinutes) {
@@ -635,6 +651,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     sessionTail = sessionTail ? (sessionTail + ' · ' + staleText) : staleText;
   }
   $('sessionDetail').textContent = sessionDetail || '还没有检查';
+  $('sessionDetail').title = rawSessionDetail || sessionDetail || '';
   if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = sessionTail || ''; }
   if (localNetBad) {
     $('authWarn').className = 'warn warn-auth hidden';
