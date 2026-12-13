@@ -15,6 +15,34 @@ if (-not (Test-Path -LiteralPath $stateDir)) { New-Item -ItemType Directory -Pat
 $profileDir = Join-Path $root 'browser-profile'
 $port = 9239
 
+function Clear-StaleCheckChrome {
+    param([string]$ProfileDir, [int]$Port)
+    for ($i = 0; $i -lt 3; $i++) {
+        $found = $false
+        try {
+            Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $_.CommandLine -and
+                    $_.CommandLine.Contains($ProfileDir) -and
+                    ($_.CommandLine.Contains('--headless=new') -or $_.CommandLine.Contains("--remote-debugging-port=$Port"))
+                } |
+                ForEach-Object {
+                    $found = $true
+                    try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+                }
+        } catch { }
+        try {
+            $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+            if ($null -ne $conn) {
+                $found = $true
+                $conn | ForEach-Object { try { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } catch { } }
+            }
+        } catch { }
+        if (-not $found) { break }
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Write-Out {
     param([string]$Status, [string]$Detail, [string]$Href, [int]$ExitCode)
     $result = [pscustomobject]@{
@@ -105,6 +133,7 @@ if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force 
 # 避免每 6 分钟重新走 SSO、反而自己触发官方的登录人数限制。
 $env:SKIP_FRESH_HANDOFF = '1'
 
+Clear-StaleCheckChrome -ProfileDir $profileDir -Port $port
 if (-not $Json) { Write-Host '正在启动 Chrome 检查登录态（大约需要 1 分钟，请稍候）…' -ForegroundColor Cyan }
 $proc = $null
 try {
@@ -122,7 +151,7 @@ try {
 
     Start-Sleep -Seconds 2
     $page = $null
-    for ($try = 1; $try -le 2; $try++) {
+    for ($try = 1; $try -le 3; $try++) {
         if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
         $raw = & $node.Source $nodeScript $port $outFile 2>$null
         if (Test-Path -LiteralPath $outFile) {
@@ -130,13 +159,14 @@ try {
             $page = $candidate
             if ([string]$candidate.status -eq 'OK') { break }
         }
-        if ($try -lt 2) { Start-Sleep -Seconds 4 }
+        if ($try -lt 3) { Start-Sleep -Seconds 5 }
     }
     if ($null -eq $page) {
         Write-Out -Status 'ERROR' -Detail '登录态检查没有返回结果（Chrome 可能没起来）' -Href '' -ExitCode 4
     }
 } finally {
     if ($null -ne $proc) { try { taskkill /PID $proc.Id /T /F 2>$null | Out-Null } catch { } }
+    Clear-StaleCheckChrome -ProfileDir $profileDir -Port $port
     # 清理可能残留的、使用本监测配置的 Chrome 子进程
     try {
         Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" -ErrorAction SilentlyContinue |
