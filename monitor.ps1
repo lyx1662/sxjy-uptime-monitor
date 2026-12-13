@@ -1926,9 +1926,9 @@ function Invoke-SessionMonitor {
         try { $ss = Get-Content -LiteralPath $ssFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ss = $null }
     }
     if ($null -eq $ss) {
-        $ss = [pscustomobject]@{ lastCheck = ''; lastAttempt = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
+        $ss = [pscustomobject]@{ lastCheck = ''; lastAttempt = ''; staleNotifiedAt = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
     }
-    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt', 'lastAttempt')) {
+    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt', 'lastAttempt', 'staleNotifiedAt')) {
         if ($null -eq $ss.PSObject.Properties[$field]) { $ss | Add-Member -NotePropertyName $field -NotePropertyValue '' }
     }
     $last = ConvertTo-DateTimeSafe $ss.lastCheck
@@ -1963,8 +1963,24 @@ function Invoke-SessionMonitor {
     if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')) {
         # 检测工具自身的问题，不当作平台故障：只记录尝试时间，保留上次成功检查时间
         $ss.lastAttempt = (Get-Date).ToString('o')
-        try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         Write-MonitorLog 'INFO' ('登录态检查跳过（工具自身问题）：' + [string]$res.detail)
+        $lastOk = ConvertTo-DateTimeSafe $ss.lastCheck
+        if ($null -ne $lastOk -and ((Get-Date) - $lastOk).TotalMinutes -ge 15) {
+            $lastStaleNotice = ConvertTo-DateTimeSafe $ss.staleNotifiedAt
+            if ($null -eq $lastStaleNotice -or ((Get-Date) - $lastStaleNotice).TotalMinutes -ge 60) {
+                $ageMin = [int][math]::Round(((Get-Date) - $lastOk).TotalMinutes, 0)
+                $staleTitle = '【综评平台】登录态检查长时间未成功'
+                $staleBody = '登录态检查已 ' + $ageMin + ' 分钟没有成功更新，当前无法判断能否登录综评。这不是确认登录会话失效。'
+                if (-not $script:NoNotifyMode) {
+                    $null = Send-RemoteNotifications -Title $staleTitle -Body $staleBody
+                    Show-LocalToast -Title $staleTitle -Text $staleBody -Level 'info'
+                }
+                Add-MonitorEvent $State 'NOTIFY' ('发送登录态检查失联通知：' + $ageMin + ' 分钟未成功')
+                $ss.staleNotifiedAt = (Get-Date).ToString('o')
+                Write-MonitorLog 'WARN' ('登录态检查已 ' + $ageMin + ' 分钟未成功，已发送失联通知')
+            }
+        }
+        try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         return
     }
     $prevStatus = [string]$ss.status
@@ -2047,6 +2063,7 @@ function Invoke-SessionMonitor {
     if (-not $notify -and $status -eq 'OK') { $ss.lastNotifiedStatus = 'OK' }
     $ss.lastCheck = (Get-Date).ToString('o')
     $ss.lastAttempt = $ss.lastCheck
+    $ss.staleNotifiedAt = ''
     $ss.status = $status
     $ss.cat = $cat
     $ss.count = $count
