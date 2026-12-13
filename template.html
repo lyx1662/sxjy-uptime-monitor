@@ -130,6 +130,9 @@
   <div id="localNetWarn" class="warn hidden" style="border-color:#ffa39e;background:#fff1f0;color:#a8071a;">
     ⚠️ 本地网络异常（<span id="localNetDetail"></span>），本轮暂停平台判定，当前平台状态未知。
   </div>
+  <div id="sessionStaleWarn" class="warn hidden">
+    ⚠️ 登录态检查已 <span id="sessionStaleAge">—</span> 分钟没有成功更新，当前无法判断登录后状态；这不是确认会话失效。
+  </div>
   <div id="warn" class="warn hidden">
     ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
     打开 <code>config.json</code> 填入 sendKey 后，运行一次 <code>test-notify.ps1</code> 即可打通喵。
@@ -275,6 +278,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   } else if (overall === 'DOWN') {
     pill.className = 'pill down';
     pill.textContent = '异常';
+  } else if (D.sessionStale) {
+    pill.className = 'pill unknown';
+    pill.textContent = '登录态未知';
   } else if (S.status === 'BUSY') {
     pill.className = 'pill unknown';
     pill.textContent = '平台繁忙';
@@ -295,6 +301,14 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       if ($('authWarn')) { $('authWarn').className = 'warn warn-auth hidden'; }
     } else {
       $('localNetWarn').className = 'warn hidden';
+    }
+  }
+  if ($('sessionStaleWarn')) {
+    if (D.sessionStale && !localNetBad && overall !== 'DOWN') {
+      $('sessionStaleAge').textContent = D.sessionAgeMinutes || '—';
+      $('sessionStaleWarn').className = 'warn';
+    } else {
+      $('sessionStaleWarn').className = 'warn hidden';
     }
   }
 

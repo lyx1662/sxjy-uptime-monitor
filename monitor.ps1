@@ -1980,6 +1980,8 @@ function Invoke-SessionMonitor {
                 Write-MonitorLog 'WARN' ('登录态检查已 ' + $ageMin + ' 分钟未成功，已发送失联通知')
             }
         }
+        Add-MonitorEvent $State 'SESSION_CHECK' ('登录态检查：未成功（' + [string]$res.detail + '）')
+        Save-MonitorState $State
         try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         return
     }
