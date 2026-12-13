@@ -1458,7 +1458,7 @@ function Get-SessionDisplay {
         'OK' { $label = '正常' }
         'NOAUTH' { $label = '登录后未授权' }
         'ERROR' { $label = '登录后访问异常' }
-        'BUSY' { $label = '平台繁忙（登录人数较多）' }
+        'BUSY' { $label = '平台繁忙' }
         'EXPIRED' { $label = '登录会话失效' }
         'NOSESSION' { $label = '未配置登录会话' }
     }

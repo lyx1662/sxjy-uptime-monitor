@@ -32,14 +32,14 @@
   .pill.unknown{background:var(--yellow);}
   .warn{background:#fff7e6;border:1px solid #ffd591;color:#ad6800;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;line-height:1.7;}
   .hidden{display:none;}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px;}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px;align-items:start;}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;}
   .card .k{color:var(--muted);font-size:12px;margin-bottom:6px;}
   .card .v{font-size:20px;font-weight:700;}
   #overallSince{font-size:18px;white-space:nowrap;}
   #sessionDetail{text-wrap:balance;}
   @media (min-width:1100px){
-    .cards{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(270px,1.35fr);}
+    .cards{grid-template-columns:repeat(5,minmax(0,1fr));}
     .card .k{font-size:11px;white-space:nowrap;}
     .card:last-child .v{font-size:18px;white-space:nowrap;}
     .card:nth-child(1) .v{font-size:18px;white-space:nowrap;}
