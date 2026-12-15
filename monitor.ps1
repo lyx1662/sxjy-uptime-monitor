@@ -1425,7 +1425,7 @@ function Show-LocalToast {
     # 这里优先用 WScript.Popup 弹一个自动关闭的窗口，确保本机一定能看到。
     try {
         $sh = New-Object -ComObject WScript.Shell
-        $icon = 64
+        $icon = 0
         if ($Level -eq 'down') { $icon = 16 }
         $null = $sh.Popup($balloonText, 8, $Title, $icon)
         Write-MonitorLog 'INFO' '本机弹窗已显示（WScript.Popup）'
@@ -1616,7 +1616,7 @@ function Update-PlatformRunStats {
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $sess = Get-SessionDisplay
     $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
-    $currentStatus = [string]$combined.overall
+    $currentStatus = [string]$combined.platformStatus
     $prevStatus = [string]$State.platformStatus
     $sessionBadNow = [bool]$sess.bad
     $sessionChanged = ($sessionBadNow -ne [bool]$State.lastSessionBad)
