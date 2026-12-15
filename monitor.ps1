@@ -135,6 +135,7 @@ function New-MonitorState {
         localNetReason     = ''
         localNetNotifiedAt = $null
         localNetSince      = $null
+        sessionBadSince    = $null
         lastSessionBad     = $false
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
@@ -162,7 +163,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'localNetSince', 'lastSessionBad', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'localNetSince', 'sessionBadSince', 'lastSessionBad', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -1622,6 +1623,22 @@ function Update-PlatformRunStats {
     $sessionChanged = ($sessionBadNow -ne [bool]$State.lastSessionBad)
     $State.lastSessionBad = $sessionBadNow
     $prevRun = ConvertTo-DateTimeSafe $State.platformSince
+    $localBadNow = [bool]$sess.localBad
+    # 本机登录会话失效时，主计时暂停（不重置）；恢复后把这段空档累计到“未计”
+    if ($localBadNow) {
+        if ([string]::IsNullOrWhiteSpace([string]$State.sessionBadSince)) {
+            $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck
+            if ($null -eq $pauseStart) { $pauseStart = $Now }
+            $State.sessionBadSince = $pauseStart.ToString('o')
+        }
+    } else {
+        $pauseSince = ConvertTo-DateTimeSafe $State.sessionBadSince
+        if ($null -ne $pauseSince) {
+            $pauseSec = [long](($Now - $pauseSince).TotalSeconds)
+            if ($pauseSec -gt 0) { $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $pauseSec }
+            $State.sessionBadSince = $null
+        }
+    }
 
     # 首次启用 / 旧状态没有记录平台状态：用事件日志还原真实起点，保留已累计空档
     if ([string]::IsNullOrEmpty($prevStatus)) {
@@ -1650,7 +1667,7 @@ function Update-PlatformRunStats {
         return
     }
 
-    if ($null -ne $PrevCheck) {
+    if (-not $localBadNow -and $null -ne $PrevCheck) {
         $gapSec = [long](($Now - $PrevCheck).TotalSeconds)
         if ($gapSec -ge 600 -and $PrevCheck -ge $prevRun.AddSeconds(-60)) {
             $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $gapSec
@@ -1736,6 +1753,10 @@ function Write-MonitorDashboard {
         if ([bool]$State.localNetBad) {
             $localSince = ConvertTo-DateTimeSafe $State.localNetSince
             if ($null -ne $localSince -and $localSince -gt $stateSince) { $activeEnd = $localSince }
+        }
+        if ([bool]$sessionInfo.localBad) {
+            $sessionSince = ConvertTo-DateTimeSafe $State.sessionBadSince
+            if ($null -ne $sessionSince -and $sessionSince -gt $stateSince -and $sessionSince -lt $activeEnd) { $activeEnd = $sessionSince }
         }
         $nowMs = [DateTimeOffset]::new($activeEnd).ToUnixTimeMilliseconds()
         $wallSec = [long][math]::Max(0, ($activeEnd - $stateSince).TotalSeconds)

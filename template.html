@@ -255,7 +255,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     return fmtDurationMs(Date.now() - d.getTime());
   }
   function activeText() {
-    if (D.localNetBad) return D.overallActiveText || '—';
+    if (D.localNetBad || (D.session && D.session.localBad)) return D.overallActiveText || '—';
     var d = parseTime(D.overallSince);
     if (!d) return '—';
     var ms = Date.now() - d.getTime() - (Number(D.overallExcludedSecondsNum) || 0) * 1000;
