@@ -321,7 +321,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   if (D.overallSince) {
     $('overallSince').textContent = activeText();
     var sub = '自 ' + fmtShort(D.overallSince) + ' 起';
-    if (D.overallExcludedText) { sub += ' · 睡眠/关机/断网未计 ' + D.overallExcludedText; }
+    if (D.overallExcludedText) { sub += ' · 未监测未计（睡眠/关机/断网/检测卡住）' + ' ' + D.overallExcludedText; }
     $('overallSinceS').textContent = sub;
   }
   if (D.uptime24h === null || D.uptime24h === undefined) {
