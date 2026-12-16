@@ -151,9 +151,16 @@ try {
 
     Start-Sleep -Seconds 2
     $page = $null
+    $nodeOut = Join-Path $stateDir '_node-out.log'
+    $nodeErr = Join-Path $stateDir '_node-err.log'
     for ($try = 1; $try -le 3; $try++) {
         if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue }
-        $raw = & $node.Source $nodeScript $port $outFile 2>$null
+        $nodeProc = Start-Process -FilePath $node.Source -ArgumentList @($nodeScript, $port, $outFile) -PassThru -WindowStyle Hidden -RedirectStandardOutput $nodeOut -RedirectStandardError $nodeErr
+        $exited = $nodeProc.WaitForExit(90000)
+        if (-not $exited) {
+            try { taskkill /PID $nodeProc.Id /T /F 2>$null | Out-Null } catch { }
+            try { Stop-Process -Id $nodeProc.Id -Force -ErrorAction SilentlyContinue } catch { }
+        }
         if (Test-Path -LiteralPath $outFile) {
             $candidate = Get-Content -LiteralPath $outFile -Raw -Encoding UTF8 | ConvertFrom-Json
             $page = $candidate

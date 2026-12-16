@@ -1630,6 +1630,13 @@ function Update-PlatformRunStats {
             $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck
             if ($null -eq $pauseStart) { $pauseStart = $Now }
             $State.sessionBadSince = $pauseStart.ToString('o')
+            # 如果唤醒后第一次检查就发现会话失效，先把睡前空档补进“未计”
+            if ($null -ne $PrevCheck) {
+                $sleepGap = [long](($pauseStart - $PrevCheck).TotalSeconds)
+                if ($sleepGap -ge 600 -and $PrevCheck -ge $prevRun.AddSeconds(-60)) {
+                    $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $sleepGap
+                }
+            }
         }
     } else {
         $pauseSince = ConvertTo-DateTimeSafe $State.sessionBadSince
