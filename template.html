@@ -281,6 +281,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   } else if (D.sessionStale) {
     pill.className = 'pill unknown';
     pill.textContent = '登录态未知';
+  } else if (S.status === 'MAINTENANCE') {
+    pill.className = 'pill unknown';
+    pill.textContent = '平台维护';
   } else if (S.status === 'BUSY') {
     pill.className = 'pill unknown';
     pill.textContent = '平台繁忙';
@@ -649,6 +652,8 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     sessionDetail = '账号未被授权访问综评应用';
   } else if (S.status === 'BUSY') {
     sessionDetail = '登录人数较多，暂时限流';
+  } else if (S.status === 'MAINTENANCE') {
+    sessionDetail = '官方计划停机升级，暂时无法访问';
   } else if (S.status === 'EXPIRED') {
     sessionDetail = '需要重新更新登录会话';
   } else if (S.status === 'NOSESSION') {

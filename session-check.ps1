@@ -196,6 +196,9 @@ if ([string]::IsNullOrWhiteSpace($href) -or $href -eq 'about:blank' -or [string]
 if ($text -match '当前登录人数较多|系统繁忙|暂时无法进入|错峰填报|请稍后再试|访问人数较多') {
     Write-Out -Status 'BUSY' -Detail '平台当前登录人数较多（系统繁忙 / 限流），暂时无法进入综评应用。' -Href $href -ExitCode 3
 }
+if ($text -match '停机升级|系统升级|系统维护|停机维护|维护期间|暂停服务|系统停机|暂时无法访问') {
+    Write-Out -Status 'MAINTENANCE' -Detail '官方平台正在停机/系统维护，暂时无法访问综评应用。' -Href $href -ExitCode 3
+}
 if ($href -match 'accountInfoNoAuth' -or $text -match '未被授权') {
     Write-Out -Status 'NOAUTH' -Detail '平台把登录后的请求扔到了“该账号未被授权访问本应用”页面。' -Href $href -ExitCode 3
 }
