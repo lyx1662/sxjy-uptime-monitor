@@ -278,6 +278,12 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   } else if (overall === 'DOWN') {
     pill.className = 'pill down';
     pill.textContent = '异常';
+  } else if (S.status === 'EXPIRED') {
+    pill.className = 'pill unknown';
+    pill.textContent = '登录会话失效';
+  } else if (S.status === 'NOSESSION') {
+    pill.className = 'pill unknown';
+    pill.textContent = '未配置登录会话';
   } else if (D.sessionStale) {
     pill.className = 'pill unknown';
     pill.textContent = '登录态未知';
@@ -324,7 +330,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   if (D.overallSince) {
     $('overallSince').textContent = activeText();
     var sub = '自 ' + fmtShort(D.overallSince) + ' 起';
-    if (D.overallExcludedText) { sub += ' · 未监测未计（睡眠/关机/断网/检测卡住）' + ' ' + D.overallExcludedText; }
+    if (D.overallExcludedText) { sub += ' · 未监测未计（睡眠/关机/断网/检测卡住/登录会话失效）' + ' ' + D.overallExcludedText; }
     $('overallSinceS').textContent = sub;
   }
   if (D.uptime24h === null || D.uptime24h === undefined) {
