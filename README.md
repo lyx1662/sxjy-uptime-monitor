@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # 🐳 山西省教育公共服务平台 · 可用性监测
 
@@ -53,9 +53,9 @@
 
 <div align="center">
 
-![看板预览](docs/dashboard-preview.png)
+![看板预览](docs/dashboard-preview.png?v=202612201925)
 
-![更新日志页面](docs/changelog-preview.png)
+![更新日志页面](docs/changelog-preview.png?v=202612201925)
 
 </div>
 
