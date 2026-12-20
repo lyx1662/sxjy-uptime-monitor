@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
     山西省教育公共服务平台 · 可用性监测（单次执行）
     ------------------------------------------------------------------
@@ -131,6 +131,12 @@ function New-MonitorState {
         platformSince      = $null
         platformStatus     = ''
         platformExcludedSeconds = 0
+        localNetBad        = $false
+        localNetReason     = ''
+        localNetNotifiedAt = $null
+        localNetSince      = $null
+        sessionBadSince    = $null
+        lastSessionBad     = $false
         lastNotifiedStatus = ''
         lastNotifyAt       = $null
         suppressUntil      = $null
@@ -157,7 +163,7 @@ function Read-MonitorState {
     if ($null -eq $state) { return (New-MonitorState) }
 
     # 补齐字段
-    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'lastNotifiedStatus', 'lastNotifyAt',
+    foreach ($n in @('version', 'initialized', 'overall', 'overallSince', 'platformSince', 'platformStatus', 'platformExcludedSeconds', 'localNetBad', 'localNetReason', 'localNetNotifiedAt', 'localNetSince', 'sessionBadSince', 'lastSessionBad', 'lastNotifiedStatus', 'lastNotifyAt',
                      'suppressUntil', 'flapNotifiedAt', 'lastCheck', 'lastSuccess')) {
         if ($null -eq $state.PSObject.Properties[$n]) {
             $state | Add-Member -NotePropertyName $n -NotePropertyValue $null
@@ -763,6 +769,10 @@ function Invoke-WebProbe {
             $result.Error = '请求超时（超过 ' + $TimeoutSec + ' 秒）'
         } elseif ($result.Error -match 'canceled|cancelled|已取消') {
             $result.Error = '请求超时（超过 ' + $TimeoutSec + ' 秒）'
+        } elseif ($result.Error -match 'thread exit|I/O operation|I/O 操作|已中止') {
+            $result.Error = '连接被中断（服务器或网络提前断开连接）'
+        } elseif ($result.Error -match 'unexpected EOF|0 bytes from the transport stream') {
+            $result.Error = '连接被断开（服务器没有返回数据）'
         }
     } finally {
         if ($null -ne $response) { $response.Dispose() }
@@ -1416,7 +1426,7 @@ function Show-LocalToast {
     # 这里优先用 WScript.Popup 弹一个自动关闭的窗口，确保本机一定能看到。
     try {
         $sh = New-Object -ComObject WScript.Shell
-        $icon = 64
+        $icon = 0
         if ($Level -eq 'down') { $icon = 16 }
         $null = $sh.Popup($balloonText, 8, $Title, $icon)
         Write-MonitorLog 'INFO' '本机弹窗已显示（WScript.Popup）'
@@ -1449,10 +1459,12 @@ function Get-SessionDisplay {
         'OK' { $label = '正常' }
         'NOAUTH' { $label = '登录后未授权' }
         'ERROR' { $label = '登录后访问异常' }
+        'BUSY' { $label = '平台繁忙' }
+        'MAINTENANCE' { $label = '平台维护' }
         'EXPIRED' { $label = '登录会话失效' }
         'NOSESSION' { $label = '未配置登录会话' }
     }
-    $platformBad = ($status -in @('NOAUTH', 'ERROR'))
+    $platformBad = ($status -in @('NOAUTH', 'ERROR', 'BUSY', 'MAINTENANCE'))
     $localBad = ($status -in @('EXPIRED', 'NOSESSION'))
     $bad = ($platformBad -or $localBad)
     return [pscustomobject]@{
@@ -1608,7 +1620,33 @@ function Update-PlatformRunStats {
     $combined = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sess.bad) -PlatformBad ([bool]$sess.platformBad) -Hist $hist -Events $State.events
     $currentStatus = [string]$combined.platformStatus
     $prevStatus = [string]$State.platformStatus
+    $sessionBadNow = [bool]$sess.bad
+    $sessionChanged = ($sessionBadNow -ne [bool]$State.lastSessionBad)
+    $State.lastSessionBad = $sessionBadNow
     $prevRun = ConvertTo-DateTimeSafe $State.platformSince
+    $localBadNow = [bool]$sess.localBad
+    # 本机登录会话失效时，主计时暂停（不重置）；恢复后把这段空档累计到“未计”
+    if ($localBadNow) {
+        if ([string]::IsNullOrWhiteSpace([string]$State.sessionBadSince)) {
+            $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck
+            if ($null -eq $pauseStart) { $pauseStart = $Now }
+            $State.sessionBadSince = $pauseStart.ToString('o')
+            # 如果唤醒后第一次检查就发现会话失效，先把睡前空档补进“未计”
+            if ($null -ne $PrevCheck) {
+                $sleepGap = [long](($pauseStart - $PrevCheck).TotalSeconds)
+                if ($sleepGap -ge 600 -and $PrevCheck -ge $prevRun.AddSeconds(-60)) {
+                    $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $sleepGap
+                }
+            }
+        }
+    } else {
+        $pauseSince = ConvertTo-DateTimeSafe $State.sessionBadSince
+        if ($null -ne $pauseSince) {
+            $pauseSec = [long](($Now - $pauseSince).TotalSeconds)
+            if ($pauseSec -gt 0) { $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $pauseSec }
+            $State.sessionBadSince = $null
+        }
+    }
 
     # 首次启用 / 旧状态没有记录平台状态：用事件日志还原真实起点，保留已累计空档
     if ([string]::IsNullOrEmpty($prevStatus)) {
@@ -1627,14 +1665,17 @@ function Update-PlatformRunStats {
     if ($null -eq $prevRun -or $prevStatus -ne $currentStatus) {
         # 平台状态发生变化：新一轮从变化点重新开始，空档归零
         $runStart = $Now
-        if ($null -ne $combined.since) { $runStart = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$combined.since).LocalDateTime }
+        if ($sessionChanged) {
+            $sessTime = ConvertTo-DateTimeSafe $sess.lastCheck
+            if ($null -ne $sessTime) { $runStart = $sessTime }
+        }
         $State.platformSince = $runStart.ToString('o')
         $State.platformStatus = $currentStatus
         $State.platformExcludedSeconds = 0
         return
     }
 
-    if ($null -ne $PrevCheck) {
+    if (-not $localBadNow -and $null -ne $PrevCheck) {
         $gapSec = [long](($Now - $PrevCheck).TotalSeconds)
         if ($gapSec -ge 600 -and $PrevCheck -ge $prevRun.AddSeconds(-60)) {
             $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $gapSec
@@ -1716,8 +1757,17 @@ function Write-MonitorDashboard {
     $overallWallText = ''
     $stateSince = ConvertTo-DateTimeSafe $State.platformSince
     if ($null -ne $stateSince) {
-        $nowMs = [DateTimeOffset]::new($Now).ToUnixTimeMilliseconds()
-        $wallSec = [long][math]::Max(0, ($Now - $stateSince).TotalSeconds)
+        $activeEnd = $Now
+        if ([bool]$State.localNetBad) {
+            $localSince = ConvertTo-DateTimeSafe $State.localNetSince
+            if ($null -ne $localSince -and $localSince -gt $stateSince) { $activeEnd = $localSince }
+        }
+        if ([bool]$sessionInfo.localBad) {
+            $sessionSince = ConvertTo-DateTimeSafe $State.sessionBadSince
+            if ($null -ne $sessionSince -and $sessionSince -gt $stateSince -and $sessionSince -lt $activeEnd) { $activeEnd = $sessionSince }
+        }
+        $nowMs = [DateTimeOffset]::new($activeEnd).ToUnixTimeMilliseconds()
+        $wallSec = [long][math]::Max(0, ($activeEnd - $stateSince).TotalSeconds)
         $overallWallText = Format-DurationSeconds -Seconds $wallSec
         $excludedSec = [long]$State.platformExcludedSeconds
         $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
@@ -1780,10 +1830,14 @@ function Write-MonitorDashboard {
         buildDate        = [string]$verInfo.buildDate
         updatedAt        = ConvertTo-IsoString $verInfo.updatedAt
         overall          = $combinedInfo.overall
+        localNetBad      = [bool]$State.localNetBad
+        localNetReason   = [string]$State.localNetReason
         httpOverall      = $Overall
         overallSince     = $overallSinceIso
         overallWallText   = $overallWallText
         overallActiveText = $overallActiveText
+        overallActiveSeconds = [long]$timeInfo.activeSeconds
+        overallExcludedSecondsNum = [long]$timeInfo.excludedSeconds
         overallExcludedText = $overallExcludedText
         lastCheck        = ConvertTo-IsoString $State.lastCheck
         lastSuccess      = $lastFullOkIso
@@ -1837,7 +1891,8 @@ function Write-MonitorStatusText {
     $hist = @(Read-MonitorHistory -Hours $historyHours)
     $combinedInfo = Get-CombinedDisplay -HttpOverall $Overall -SessionBad ([bool]$sessionInfo.bad) -PlatformBad ([bool]$sessionInfo.platformBad) -Hist $hist -Events $State.events
     $overallText = '正常'
-    if ($combinedInfo.overall -eq 'DOWN') { $overallText = '异常' }
+    if ([bool]$State.localNetBad) { $overallText = '本地网络异常（暂停平台判定）' }
+    elseif ($combinedInfo.overall -eq 'DOWN') { $overallText = '异常' }
     elseif ($combinedInfo.overall -eq 'DEGRADED') { $overallText = '网站正常，但登录后访问综评应用异常' }
     if ($combinedInfo.overall -eq 'UP' -and $anyJitter) { $overallText = '正常（抖动中：最近一次探测有失败，等待确认）' }
     $lines.Add('整体状态：' + $overallText)
@@ -1852,8 +1907,8 @@ function Write-MonitorStatusText {
         $excludedSec = [long]$State.platformExcludedSeconds
         $wallSec = [long][math]::Max(0, ($Now - $since).TotalSeconds)
         $timeInfo = [pscustomobject]@{ activeSeconds = [long][math]::Max(0, $wallSec - $excludedSec); excludedSeconds = $excludedSec }
-        $durationText = '（平台连续正常 ' + (Format-DurationSeconds -Seconds $wallSec) + '；实际监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
-        if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
+        $durationText = '（已监测 ' + (Format-DurationSeconds -Seconds $timeInfo.activeSeconds)
+        if ($timeInfo.excludedSeconds -gt 60) { $durationText += '；睡眠/关机/断网 ' + (Format-DurationSeconds -Seconds $timeInfo.excludedSeconds) + ' 未计' }
         $durationText += '）'
         $lines.Add('本轮状态开始：' + (Format-DtShort $since) + $durationText)
     }
@@ -1900,13 +1955,16 @@ function Invoke-SessionMonitor {
         try { $ss = Get-Content -LiteralPath $ssFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ss = $null }
     }
     if ($null -eq $ss) {
-        $ss = [pscustomobject]@{ lastCheck = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifyAt = ''; detail = ''; href = '' }
+        $ss = [pscustomobject]@{ lastCheck = ''; lastAttempt = ''; staleNotifiedAt = ''; status = 'UNKNOWN'; cat = ''; count = 0; lastNotifiedCat = ''; lastNotifiedStatus = ''; lastNotifyAt = ''; detail = ''; href = '' }
     }
-    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt')) {
+    foreach ($field in @('cat', 'lastNotifiedCat', 'lastNotifiedStatus', 'lastNotifyAt', 'lastAttempt', 'staleNotifiedAt')) {
         if ($null -eq $ss.PSObject.Properties[$field]) { $ss | Add-Member -NotePropertyName $field -NotePropertyValue '' }
     }
     $last = ConvertTo-DateTimeSafe $ss.lastCheck
-    if ($null -ne $last -and ($Now - $last).TotalMinutes -lt 5) { return }
+    $lastAttempt = ConvertTo-DateTimeSafe $ss.lastAttempt
+    $lastGate = $last
+    if ($null -ne $lastAttempt -and ($null -eq $lastGate -or $lastAttempt -gt $lastGate)) { $lastGate = $lastAttempt }
+    if ($null -ne $lastGate -and ($Now - $lastGate).TotalMinutes -lt 5) { return }
 
     if (-not (Test-Path -LiteralPath $profileDir)) {
         $res = [pscustomobject]@{ status = 'NOSESSION'; detail = '还没有登录会话：请双击“更新登录会话.cmd”登录一次'; href = '' }
@@ -1932,10 +1990,28 @@ function Invoke-SessionMonitor {
 
     $status = [string]$res.status
     if ($status -eq 'ERROR' -and ([string]$res.detail -match '没有返回结果|另一个登录态检查|Chrome 没起来|页面没有加载出来|没见过的页面|about:blank')) {
-        # 检测工具自身的问题，不当作平台故障：只记录，不报警
-        $ss.lastCheck = $Now.ToString('o')
-        try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
+        # 检测工具自身的问题，不当作平台故障：只记录尝试时间，保留上次成功检查时间
+        $ss.lastAttempt = (Get-Date).ToString('o')
         Write-MonitorLog 'INFO' ('登录态检查跳过（工具自身问题）：' + [string]$res.detail)
+        $lastOk = ConvertTo-DateTimeSafe $ss.lastCheck
+        if ($null -ne $lastOk -and ((Get-Date) - $lastOk).TotalMinutes -ge 15) {
+            $lastStaleNotice = ConvertTo-DateTimeSafe $ss.staleNotifiedAt
+            if ($null -eq $lastStaleNotice -or ((Get-Date) - $lastStaleNotice).TotalMinutes -ge 60) {
+                $ageMin = [int][math]::Round(((Get-Date) - $lastOk).TotalMinutes, 0)
+                $staleTitle = '【综评平台】登录态检查长时间未成功'
+                $staleBody = '登录态检查已 ' + $ageMin + ' 分钟没有成功更新，当前无法判断能否登录综评。这不是确认登录会话失效。'
+                if (-not $script:NoNotifyMode) {
+                    $null = Send-RemoteNotifications -Title $staleTitle -Body $staleBody
+                    Show-LocalToast -Title $staleTitle -Text $staleBody -Level 'info'
+                }
+                Add-MonitorEvent $State 'NOTIFY' ('发送登录态检查失联通知：' + $ageMin + ' 分钟未成功')
+                $ss.staleNotifiedAt = (Get-Date).ToString('o')
+                Write-MonitorLog 'WARN' ('登录态检查已 ' + $ageMin + ' 分钟未成功，已发送失联通知')
+            }
+        }
+        Add-MonitorEvent $State 'SESSION_CHECK' ('登录态检查：未成功（' + [string]$res.detail + '）')
+        Save-MonitorState $State
+        try { $ss | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ssFile -Encoding UTF8 } catch { }
         return
     }
     $prevStatus = [string]$ss.status
@@ -1951,7 +2027,7 @@ function Invoke-SessionMonitor {
     $prevCat = [string]$ss.cat
     if ([string]::IsNullOrEmpty($prevCat)) {
         $prevCat = 'OK'
-        if ($prevStatus -in @('NOAUTH', 'ERROR', 'EXPIRED', 'NOSESSION')) { $prevCat = 'BAD' }
+        if ($prevStatus -in @('NOAUTH', 'ERROR', 'BUSY', 'MAINTENANCE', 'EXPIRED', 'NOSESSION')) { $prevCat = 'BAD' }
     }
     $count = 1
     if ($cat -eq $prevCat) { $count = [int]$ss.count + 1 }
@@ -1969,13 +2045,11 @@ function Invoke-SessionMonitor {
         if ($status -in @('EXPIRED', 'NOSESSION')) {
             $notify = ($prevStatus -ne $status) -and $statusChangedSinceNotify
         } else {
-            # 平台侧异常：即使用户之前收到过“会话失效”，只要具体原因变了也要提醒
-            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and `
-                ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('NOAUTH', 'ERROR')))
+            $notify = ($count -ge 2) -and $statusChangedSinceNotify -and ($wasLocalNotified -or ($lastNotifiedCat -ne 'BAD') -or $cooldownOk -or ($lastNotifiedStatus -in @('OK', 'NOAUTH', 'ERROR', 'BUSY', 'MAINTENANCE')))
         }
     } else {
-        # 恢复通知不再受 15 分钟冷却影响：连续 2 次正常就及时通知
-        $notify = ($count -ge 2) -and ($lastNotifiedCat -eq 'BAD')
+        # 恢复通知不再受 15 分钟冷却影响；本机会话失效恢复时第一次正常就通知
+        $notify = ($lastNotifiedCat -eq 'BAD') -and (($count -ge 2) -or ($lastNotifiedStatus -in @('EXPIRED', 'NOSESSION')))
     }
 
     if ($notify) {
@@ -1984,6 +2058,8 @@ function Invoke-SessionMonitor {
             'EXPIRED'   = '【综评平台】登录会话失效，请更新'
             'NOSESSION' = '【综评平台】还没有登录会话'
             'ERROR'     = '【综评平台】登录态检测异常'
+            'BUSY'      = '【综评平台】平台繁忙（登录人数较多）'
+            'MAINTENANCE' = '【综评平台】平台维护中（官方停机升级）'
             'OK'        = '【综评平台】登录后已恢复正常'
         }
         $title = [string]$titles[$status]
@@ -2005,7 +2081,8 @@ function Invoke-SessionMonitor {
 
         if (-not $script:NoNotifyMode) {
             $null = Send-RemoteNotifications -Title $title -Body $body
-            Show-LocalToast -Title $title -Text ([string]$res.detail) -Level 'down'
+            $sessionLevel = if ($cat -eq 'BAD') { 'down' } else { 'info' }
+            Show-LocalToast -Title $title -Text ([string]$res.detail) -Level $sessionLevel
         }
         Write-MonitorLog 'SESSION' ($title + ' | ' + [string]$res.detail)
         Add-MonitorEvent $State 'NOTIFY' ('发送登录态通知：' + $title)
@@ -2015,7 +2092,10 @@ function Invoke-SessionMonitor {
         Write-Host ('[' + (Format-DtShort $Now) + '] 登录态通知：' + $status + ' / ' + $title) -ForegroundColor Cyan
     }
 
-    $ss.lastCheck = $Now.ToString('o')
+    if (-not $notify -and $status -eq 'OK') { $ss.lastNotifiedStatus = 'OK' }
+    $ss.lastCheck = (Get-Date).ToString('o')
+    $ss.lastAttempt = $ss.lastCheck
+    $ss.staleNotifiedAt = ''
     $ss.status = $status
     $ss.cat = $cat
     $ss.count = $count
@@ -2054,16 +2134,89 @@ function Invoke-CheckCycle {
     $netOk = $true
     if ($null -ne $netTarget) {
         $netOk = [bool]$evalMap[[string]$netTarget.id].Pass
-        Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+        if (-not $netOk) {
+            # 单个网络探测可能偶发超时：如果平台监测点仍然可达，说明网络实际是通的，
+            # 不要误报“本地网络异常”，也不要跳过这一轮平台判定。
+            $platformReachable = $false
+            foreach ($p in $targets) {
+                if ([string]$p.id -eq [string]$netTarget.id) { continue }
+                if ((Get-CfgValue $p 'critical' $true) -eq $false) { continue }
+                $pe = $evalMap[[string]$p.id]
+                if ($null -ne $pe -and [bool]$pe.Pass) { $platformReachable = $true; break }
+            }
+            if ($platformReachable) {
+                $tsNet = $state.targets[[string]$netTarget.id]
+                if ($null -eq $tsNet) {
+                    $tsNet = [pscustomobject]@{ state = 'UP'; fails = 0; ok = 1; code = 0; ms = 0; reason = ''; lastCheck = ''; lastOk = '' }
+                    $state.targets[[string]$netTarget.id] = $tsNet
+                }
+                $tsNet.state = 'UP'
+                $tsNet.fails = 0
+                $tsNet.ok = [math]::Max(1, [int]$tsNet.ok)
+                $tsNet.reason = ''
+                $tsNet.lastCheck = $now.ToString('o')
+                $tsNet.lastOk = $now.ToString('o')
+                $netOk = $true
+                Write-MonitorLog 'WARN' '本地网络探测超时，但平台监测点可达，按网络正常处理'
+            } else {
+                Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+            }
+        } else {
+            Update-TargetState -State $state -Target $netTarget -Eval $evalMap[[string]$netTarget.id]
+        }
     }
     if (-not $netOk) {
-        $state.lastCheck = $now.ToString('o')
-        Add-MonitorEvent $state 'LOCAL_NET' ('本地网络异常（' + $evalMap[[string]$netTarget.id].Reason + '），本轮跳过平台判定')
+        $reason = [string]$evalMap[[string]$netTarget.id].Reason
+        $first = -not [bool]$state.localNetBad
+        $state.localNetBad = $true
+        $state.localNetReason = $reason
+        if ([string]::IsNullOrWhiteSpace([string]$state.localNetSince)) { $state.localNetSince = $now.ToString('o') }
+        # 不更新 lastCheck：保留最后一次成功检测时间，供恢复时计算断网空档
+        Add-MonitorEvent $state 'LOCAL_NET' ('本地网络异常（' + $reason + '），本轮暂停平台判定')
         $state.history = @($state.history) + @([pscustomobject]@{ t = $now.ToString('o'); o = '?' })
         Add-MonitorHistoryRecord -Mark '?'
+        if ($first) {
+            $state.localNetNotifiedAt = $now.ToString('o')
+            if (-not $script:NoNotifyMode) {
+                $title = '【本地网络】网络异常，已暂停平台判定'
+                $body = '本地网络异常：' + $reason + "`n已暂停平台判定，网络恢复后会自动继续检测。"
+                $null = Send-RemoteNotifications -Title $title -Body $body
+                Show-LocalToast -Title $title -Text $reason -Level 'down'
+            }
+            Add-MonitorEvent $state 'NOTIFY' ('发送本地网络通知：' + $reason)
+        }
         Save-MonitorState $state
-        Write-Host ('[' + (Format-DtShort $now) + '] 本地网络异常，本轮跳过平台判定') -ForegroundColor Yellow
+        Write-MonitorDashboard -State $state -Now $now -Overall ([string]$state.overall)
+        Write-MonitorStatusText -State $state -Now $now -Overall ([string]$state.overall)
+        Write-Host ('[' + (Format-DtShort $now) + '] 本地网络异常，本轮暂停平台判定') -ForegroundColor Yellow
         return
+    }
+
+    if ([bool]$state.localNetBad) {
+        $localNetStart = ConvertTo-DateTimeSafe $state.localNetSince
+        $state.localNetBad = $false
+        $state.localNetReason = ''
+        $state.localNetSince = $null
+        # 网络恢复的这一轮直接把本地网络监测点标为正常，避免看板出现“顶部正常、圆点仍红”的一轮延迟
+        $tsNet = $state.targets[[string]$netTarget.id]
+        if ($null -ne $tsNet -and [string]$tsNet.state -eq 'DOWN') {
+            $tsNet.state = 'UP'
+            $tsNet.fails = 0
+            $tsNet.lastOk = $now.ToString('o')
+            Add-MonitorEvent $state 'TARGET_UP' ('本地网络 恢复正常（HTTP ' + [int]$tsNet.code + '）')
+        }
+        if (-not $script:NoNotifyMode) {
+            $title = '【本地网络】已恢复正常'
+            $null = Send-RemoteNotifications -Title $title -Body '本地网络已恢复，监测将继续。'
+            Show-LocalToast -Title $title -Text '本地网络已恢复' -Level 'info'
+        }
+        Add-MonitorEvent $state 'NOTIFY' '发送本地网络通知：本地网络已恢复'
+        if ($null -ne $prevCheckBefore -or $null -ne $localNetStart) {
+            $gapFrom = if ($null -ne $localNetStart) { $localNetStart } else { $prevCheckBefore }
+            $gapSec = [long](($now - $gapFrom).TotalSeconds)
+            if ($gapSec -gt 0) { $state.platformExcludedSeconds = [long]$state.platformExcludedSeconds + $gapSec }
+        }
+        $prevCheckBefore = $now
     }
 
     foreach ($t in $targets) {
@@ -2087,9 +2240,20 @@ function Invoke-CheckCycle {
     $state.lastCheck = $now.ToString('o')
     if ($overall -eq 'UP') { $state.lastSuccess = $now.ToString('o') }
 
+    # 如果只是“综评平台入口”单独返回 404，其他关键监测点都正常，
+    # 按“平台登录入口异常”处理，图表标橙色，不把整个网站标成红色故障。
+    $entry404 = $false
+    if ($overall -eq 'DOWN') {
+        $failingNow = @(Get-RelevantFailing -State $state)
+        if ($failingNow.Count -eq 1 -and [string]$failingNow[0].id -eq 'zhszpj_entry') {
+            $tsEntry = $state.targets['zhszpj_entry']
+            if ($null -ne $tsEntry -and [int]$tsEntry.code -eq 404) { $entry404 = $true }
+        }
+    }
     $histMark = '?'
     if ($overall -eq 'UP') { $histMark = 'U' }
-    elseif ($overall -eq 'DOWN') { $histMark = 'D' }
+    elseif ($overall -eq 'DOWN' -and -not $entry404) { $histMark = 'D' }
+    elseif ($overall -eq 'DOWN' -and $entry404) { $histMark = 'U' }
     $state.history = @($state.history) + @([pscustomobject]@{ t = $now.ToString('o'); o = $histMark })
     $historyHours = [int](Get-CfgValue $script:Config 'historyHours' 24)
     $cut = $now.AddHours(-$historyHours)
@@ -2163,13 +2327,14 @@ function Invoke-CheckCycle {
     $sessionDisplayNow = Get-SessionDisplay
     if ([bool]$sessionDisplayNow.platformBad) { $sessionMarkNow = 'P' }
     elseif ([bool]$sessionDisplayNow.localBad) { $sessionMarkNow = 'L' }
+    if ($entry404) { $sessionMarkNow = 'P' }
     Add-MonitorHistoryRecord -Mark $histMark -SessionMark $sessionMarkNow
 
     # 每日统计（月度可用性用）
     Update-DailyStats -Now $now -HttpMark $histMark -SessionMark $sessionMarkNow
 
     # 平台连续状态起点 + 睡眠/关机空档累计（跨多次睡眠累计，状态变化时重置）
-    Update-PlatformRunStats -Now $now -State $state -Overall $overall -PrevCheck $prevCheckBefore
+    Update-PlatformRunStats -Now (Get-Date) -State $state -Overall $overall -PrevCheck $prevCheckBefore
 
     # 磁盘占用检查（默认 6 小时一次，超过 1GB 自动清理缓存 / 旧日志 / 旧事件）
     Invoke-MonitorCleanup -Now $now -State $state

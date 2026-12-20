@@ -50,7 +50,7 @@ $proc = Start-Process -FilePath $chrome -ArgumentList @(
     "--user-data-dir=$profileDir",
     '--no-first-run',
     '--no-default-browser-check',
-    '--remote-debugging-port=9226',
+    '--remote-debugging-port=9227',
     'https://sxsjyggfw.cn/wwwroot/sxedu/index.shtml'
 ) -PassThru
 
@@ -69,7 +69,7 @@ try {
             $stateDir = Join-Path $root 'state'
             if (-not (Test-Path -LiteralPath $stateDir)) { New-Item -ItemType Directory -Path $stateDir -Force | Out-Null }
             $outFile = Join-Path $stateDir 'session-cookies.json'
-            $capOut = & $node.Source (Join-Path $root 'capture-cookies.js') 9226 $outFile 2>$null | Out-String
+            $capOut = & $node.Source (Join-Path $root 'capture-cookies.js') 9227 $outFile 2>$null | Out-String
             if (Test-Path -LiteralPath $outFile) {
                 Write-Host '登录 Cookie 和本地令牌已额外保存，监测会更稳。' -ForegroundColor Green
                 if ($capOut -match '"ok":true') { $loginOk = $true; Write-Host '登录态自检：正常 ✅' -ForegroundColor Green }

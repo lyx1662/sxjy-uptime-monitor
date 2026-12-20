@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$taskName = 'SXJY-Monitor'
+$taskName = 'SXJY-Monitor-Beta'
 
 # 读取配置里的检测间隔
 $configPath = Join-Path $root 'config.json'

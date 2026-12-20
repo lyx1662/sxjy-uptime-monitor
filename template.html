@@ -32,11 +32,20 @@
   .pill.unknown{background:var(--yellow);}
   .warn{background:#fff7e6;border:1px solid #ffd591;color:#ad6800;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;line-height:1.7;}
   .hidden{display:none;}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px;margin-bottom:16px;}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:16px;align-items:stretch;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;}
   .card .k{color:var(--muted);font-size:12px;margin-bottom:6px;}
   .card .v{font-size:20px;font-weight:700;}
+  .card .s:last-child{margin-top:auto;}
   #overallSince{font-size:18px;white-space:nowrap;}
+  #sessionDetail{text-wrap:balance;}
+  @media (min-width:1100px){
+    .cards{grid-template-columns:repeat(5,minmax(0,1fr));}
+    .card .k{font-size:11px;white-space:nowrap;}
+    .card:last-child .v{font-size:18px;white-space:nowrap;}
+    .card:nth-child(1) .v{font-size:18px;white-space:nowrap;}
+  }
+  
   .card .s{color:var(--muted);font-size:12px;margin-top:4px;}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px;}
   .panel h2{font-size:15px;margin:0 0 12px;}
@@ -118,6 +127,15 @@
   <div id="authWarn" class="warn warn-auth hidden">
     ⚠️ 网站各监测点正常，但登录后访问“高中综评入口”异常：<span id="authWarnDetail"></span>
   </div>
+  <div id="localNetWarn" class="warn hidden" style="border-color:#ffa39e;background:#fff1f0;color:#a8071a;">
+    ⚠️ 本地网络异常（<span id="localNetDetail"></span>），本轮暂停平台判定，当前平台状态未知。
+  </div>
+  <div id="sessionStaleWarn" class="warn hidden">
+    ⚠️ 登录态检查已 <span id="sessionStaleAge">—</span> 分钟没有成功更新，当前无法判断登录后状态；这不是确认会话失效。
+  </div>
+  <div id="maintenanceWarn" class="warn hidden">
+    ⚠️ 官方平台正在停机 / 系统维护，网站和登录入口暂时不可用；维护结束后会自动恢复监测。
+  </div>
   <div id="warn" class="warn hidden">
     ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
     打开 <code>config.json</code> 填入 sendKey 后，运行一次 <code>test-notify.ps1</code> 即可打通喵。
@@ -125,10 +143,10 @@
 
   <div class="cards">
     <div class="card"><div class="k">最近一次检测</div><div class="v" id="lastCheck">—</div><div class="s" id="lastCheckAgo">—</div></div>
-    <div class="card"><div class="k">当前状态已持续</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
+    <div class="card"><div class="k">当前状态已持续（已监测）</div><div class="v" id="overallSince">—</div><div class="s" id="overallSinceS">—</div></div>
     <div class="card"><div class="k">最近 24 小时可用率</div><div class="v" id="uptime">—</div><div class="s" id="uptimeS">—</div></div>
     <div class="card"><div class="k">最近一次正常</div><div class="v" id="lastSuccess">—</div><div class="s">网站和登录态都正常的时间</div></div>
-    <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div></div>
+    <div class="card"><div class="k">登录后访问综评</div><div class="v" id="sessionState">—</div><div class="s" id="sessionDetail">—</div><div class="s" id="sessionLastCheck" style="margin-top:2px;">—</div></div>
   </div>
 
   <section class="panel">
@@ -225,10 +243,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (!d) return '—';
     return (d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function dur(iso) {
-    var d = parseTime(iso);
-    if (!d) return '—';
-    var ms = Date.now() - d.getTime();
+  function fmtDurationMs(ms) {
     if (ms < 0) ms = 0;
     var min = Math.floor(ms / 60000);
     if (min < 1) return '不到 1 分钟';
@@ -236,6 +251,18 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var h = Math.floor(min / 60);
     if (h < 24) return h + ' 小时 ' + (min % 60) + ' 分钟';
     return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时 ' + (min % 60) + ' 分钟';
+  }
+  function dur(iso) {
+    var d = parseTime(iso);
+    if (!d) return '—';
+    return fmtDurationMs(Date.now() - d.getTime());
+  }
+  function activeText() {
+    if (D.localNetBad || (D.session && D.session.localBad)) return D.overallActiveText || '—';
+    var d = parseTime(D.overallSince);
+    if (!d) return '—';
+    var ms = Date.now() - d.getTime() - (Number(D.overallExcludedSecondsNum) || 0) * 1000;
+    return fmtDurationMs(ms);
   }
   function stateLabel(s) { return s === 'UP' ? '正常' : (s === 'DOWN' ? '异常' : (s === 'DEGRADED' ? '登录后异常' : '检测中')); }
   function stateClass(s) { return s === 'UP' ? 'up' : (s === 'DOWN' ? 'down' : (s === 'DEGRADED' ? 'unknown' : 'unknown')); }
@@ -247,7 +274,29 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     if (t.critical && t.state === 'UP' && (t.fails || 0) > 0) { anyJitter = true; }
   });
   var pill = $('overallPill');
-  if (overall === 'DEGRADED') {
+  var localNetBad = !!D.localNetBad;
+  if (localNetBad) {
+    pill.className = 'pill down';
+    pill.textContent = '本地网络异常';
+  } else if (S.status === 'MAINTENANCE') {
+    pill.className = 'pill unknown';
+    pill.textContent = '平台维护';
+  } else if (overall === 'DOWN') {
+    pill.className = 'pill down';
+    pill.textContent = '异常';
+  } else if (S.status === 'EXPIRED') {
+    pill.className = 'pill unknown';
+    pill.textContent = '登录会话失效';
+  } else if (S.status === 'NOSESSION') {
+    pill.className = 'pill unknown';
+    pill.textContent = '未配置登录会话';
+  } else if (D.sessionStale) {
+    pill.className = 'pill unknown';
+    pill.textContent = '登录态未知';
+  } else if (S.status === 'BUSY') {
+    pill.className = 'pill unknown';
+    pill.textContent = '平台繁忙';
+  } else if (overall === 'DEGRADED') {
     pill.className = 'pill unknown';
     pill.textContent = '登录后异常';
   } else if (overall === 'UP' && anyJitter) {
@@ -257,6 +306,26 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     pill.className = 'pill ' + stateClass(overall);
     pill.textContent = stateLabel(overall);
   }
+  if ($('localNetWarn')) {
+    if (localNetBad) {
+      $('localNetDetail').textContent = D.localNetReason || '网络不可用';
+      $('localNetWarn').className = 'warn';
+      if ($('authWarn')) { $('authWarn').className = 'warn warn-auth hidden'; }
+    } else {
+      $('localNetWarn').className = 'warn hidden';
+    }
+  }
+  if ($('sessionStaleWarn')) {
+    if (D.sessionStale && !localNetBad && overall !== 'DOWN' && S.status !== 'MAINTENANCE') {
+      $('sessionStaleAge').textContent = D.sessionAgeMinutes || '—';
+      $('sessionStaleWarn').className = 'warn';
+    } else {
+      $('sessionStaleWarn').className = 'warn hidden';
+    }
+  }
+  if ($('maintenanceWarn')) {
+    $('maintenanceWarn').className = (S.status === 'MAINTENANCE' && !localNetBad) ? 'warn' : 'warn hidden';
+  }
 
   if (D.notifyConfigured) { $('warn').className = 'warn hidden'; } else { $('warn').className = 'warn'; }
 
@@ -265,9 +334,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   $('lastCheck').textContent = fmt(D.lastCheck);
   $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
   if (D.overallSince) {
-    $('overallSince').textContent = dur(D.overallSince);
-    var sub = '自 ' + fmtShort(D.overallSince) + ' 起 · 实际监测 ' + (D.overallActiveText || '—');
-    if (D.overallExcludedText) { sub += '（睡眠/关机 ' + D.overallExcludedText + ' 未计）'; }
+    $('overallSince').textContent = activeText();
+    var sub = '自 ' + fmtShort(D.overallSince) + ' 起';
+    if (D.overallExcludedText) { sub += ' · 未监测未计（睡眠/关机/断网/检测卡住/登录会话失效）' + ' ' + D.overallExcludedText; }
     $('overallSinceS').textContent = sub;
   }
   if (D.uptime24h === null || D.uptime24h === undefined) {
@@ -283,15 +352,19 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   tb.innerHTML = '';
   (D.targets || []).forEach(function (t) {
     var tr = document.createElement('tr');
-    var isJitter = (t.state === 'UP' && (t.fails || 0) > 0);
+    var localNetTarget = !!D.localNetBad && (t.id === 'network' || t.group === 'network');
+    var isJitter = (t.state === 'UP' && (t.fails || 0) > 0) && !localNetTarget;
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    dot.className = 'dot ' + (isJitter ? 'unknown' : stateClass(t.state));
+    dot.className = 'dot ' + (localNetTarget ? 'down' : (isJitter ? 'unknown' : stateClass(t.state)));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode(t.name));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    if (isJitter) {
+    if (localNetTarget) {
+      td2.textContent = '异常（本地网络不可用）';
+      td2.style.color = '#dc2626';
+    } else if (isJitter) {
       td2.textContent = '正常（最近一次异常，待确认）';
       td2.style.color = '#b45309';
     } else {
@@ -307,7 +380,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     td4.textContent = t.ms ? (t.ms + ' ms') : '—';
     tr.appendChild(td4);
     var td5 = document.createElement('td');
-    td5.textContent = isJitter ? fmtShort(t.lastCheck) : fmtShort(t.lastOk);
+    td5.textContent = (t.state === 'DOWN' || isJitter) ? fmtShort(t.lastCheck) : fmtShort(t.lastOk);
     td5.className = 'muted';
     tr.appendChild(td5);
     tb.appendChild(tr);
@@ -318,17 +391,23 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var tr = document.createElement('tr');
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    dot.className = 'dot ' + (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown'));
+    var isMaintenance = (S.status === 'MAINTENANCE');
+    var rowUnknown = !!localNetBad || overall === 'DOWN' || !!D.sessionStale || isMaintenance;
+    dot.className = 'dot ' + (rowUnknown ? 'unknown' : (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown')));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode('登录后访问综评应用（模拟点击）'));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    td2.textContent = S.label || '—';
-    if (S.bad) { td2.style.color = '#dc2626'; }
+    td2.textContent = isMaintenance
+      ? '平台维护（官方停机升级）'
+      : (rowUnknown
+        ? (localNetBad ? '未知（本地网络异常）' : (overall === 'DOWN' ? '未知（网站故障）' : '未知（检查数据过期）'))
+        : (S.label || '—'));
+    if (!rowUnknown && S.bad) { td2.style.color = '#dc2626'; }
     tr.appendChild(td2);
     var td3 = document.createElement('td'); td3.textContent = '—'; tr.appendChild(td3);
     var td4 = document.createElement('td'); td4.textContent = '—'; tr.appendChild(td4);
-    var td5 = document.createElement('td'); td5.textContent = fmtShort(S.lastCheck); td5.className = 'muted'; tr.appendChild(td5);
+    var td5 = document.createElement('td'); td5.textContent = rowUnknown ? '—' : fmtShort(S.lastCheck); td5.className = 'muted'; tr.appendChild(td5);
     tb.appendChild(tr);
   })();
 
@@ -580,12 +659,59 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   }
   $('sessionState').textContent = S.label || '—';
   $('sessionState').style.color = S.bad ? '#dc2626' : '#16a34a';
-  var sessionDetail = (S.detail || '');
-  if (S.lastCheck) { sessionDetail += (sessionDetail ? ' · ' : '') + '最近检查 ' + fmtShort(S.lastCheck); }
+  var rawSessionDetail = (S.detail || '');
+  var sessionDetail = rawSessionDetail;
+  if (S.status === 'OK') {
+    sessionDetail = '登录后已正常进入综评';
+  } else if (S.status === 'NOAUTH') {
+    sessionDetail = '账号未被授权访问综评应用';
+  } else if (S.status === 'BUSY') {
+    sessionDetail = '登录人数较多，暂时限流';
+  } else if (S.status === 'MAINTENANCE') {
+    sessionDetail = '官方计划停机升级，暂时无法访问';
+  } else if (S.status === 'EXPIRED') {
+    sessionDetail = '需要重新更新登录会话';
+  } else if (S.status === 'NOSESSION') {
+    sessionDetail = '还没有登录会话';
+  } else if (S.status === 'ERROR') {
+    if (/404|页面不存在|Not Found/i.test(rawSessionDetail)) { sessionDetail = '登录入口返回 404'; }
+    else if (/nginx|SORRY|出错|错误页/i.test(rawSessionDetail)) { sessionDetail = '官方页面报错，后端异常'; }
+    else if (/单点|跳转|forward/i.test(rawSessionDetail)) { sessionDetail = '登录跳转未完成'; }
+    else { sessionDetail = '登录后访问异常'; }
+  }
+  var sessionTail = '';
+  if (S.lastCheck) { sessionTail = '最近检查 ' + fmtShort(S.lastCheck); }
   if (D.sessionStale && D.sessionAgeMinutes) {
-    sessionDetail += (sessionDetail ? ' · ' : '') + '⚠️ 登录态检查已 ' + D.sessionAgeMinutes + ' 分钟没有成功更新';
+    var staleText = '⚠️ 登录态检查已 ' + D.sessionAgeMinutes + ' 分钟没有成功更新';
+    sessionTail = sessionTail ? (sessionTail + ' · ' + staleText) : staleText;
   }
   $('sessionDetail').textContent = sessionDetail || '还没有检查';
+  $('sessionDetail').title = rawSessionDetail || sessionDetail || '';
+  if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = sessionTail || ''; }
+  if (localNetBad) {
+    $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '本地网络异常，无法判断登录态';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = ''; }
+  } else if (S.status === 'MAINTENANCE') {
+    $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '平台维护';
+    $('sessionState').style.color = '#b45309';
+    $('sessionDetail').textContent = '官方计划停机升级，暂时无法访问';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = S.lastCheck ? ('最近检查 ' + fmtShort(S.lastCheck)) : ''; }
+  } else if (overall === 'DOWN') {
+    // 网站整体故障时，优先显示故障本身，不展示可能过期的登录态结果
+    $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '网站当前故障，无法判断登录后状态';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = S.lastCheck ? ('最近检查 ' + fmtShort(S.lastCheck)) : ''; }
+  } else if (D.sessionStale) {
+    $('sessionState').textContent = '未知';
+    $('sessionState').style.color = '#64748b';
+    $('sessionDetail').textContent = '登录态检查数据已过期，无法判断';
+  }
 
   // 实时刷新的小细节：当前时间、距今多久、当前状态持续时长，每秒走一次
   function tickLive() {
@@ -597,7 +723,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
       $('lastCheckAgo').textContent = D.lastCheck ? ('距今 ' + dur(D.lastCheck)) : '等待第一次检测';
     }
     if ($('overallSince')) {
-      $('overallSince').textContent = D.overallSince ? dur(D.overallSince) : (D.overallWallText || '—');
+      $('overallSince').textContent = D.overallSince ? activeText() : (D.overallWallText || '—');
     }
   }
   tickLive();
