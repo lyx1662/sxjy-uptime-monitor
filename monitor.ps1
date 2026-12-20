@@ -1618,6 +1618,27 @@ function Get-PlatformRunStartFromEvents {
     return $start
 }
 
+function Get-LocalSessionBadStartFromEvents {
+    # 从事件记录还原“本轮连续登录会话失效”的起点：
+    # 迁移/重启时如果已经处于失效状态，仅用 session-state.lastCheck 会漏掉前面一段暂停。
+    try {
+        $evs = @(Read-MonitorEvents -Max 5000)
+        $start = $null
+        foreach ($e in $evs) {
+            if ([string]$e.kind -ne 'SESSION_CHECK') { continue }
+            $txt = [string]$e.text
+            if ($txt -match '登录会话已失效|未配置登录会话') {
+                if ($null -eq $start) {
+                    $start = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$e.t).LocalDateTime
+                }
+            } else {
+                $start = $null
+            }
+        }
+        return $start
+    } catch { return $null }
+}
+
 function Update-PlatformRunStats {
     # 平台连续状态起点 + 本轮累计的睡眠/关机空档（以 state 为准，不受 24 小时历史窗口影响）
     param([datetime]$Now, $State, [string]$Overall, $PrevCheck)
@@ -1635,7 +1656,8 @@ function Update-PlatformRunStats {
     # 本机登录会话失效时，主计时暂停（不重置）；恢复后把这段空档累计到“未计”
     if ($localBadNow) {
         if ([string]::IsNullOrWhiteSpace([string]$State.sessionBadSince)) {
-            $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck
+            $pauseStart = Get-LocalSessionBadStartFromEvents
+            if ($null -eq $pauseStart) { $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck }
             if ($null -eq $pauseStart) { $pauseStart = $Now }
             $State.sessionBadSince = $pauseStart.ToString('o')
             # 如果唤醒后第一次检查就发现会话失效，先把睡前空档补进“未计”
