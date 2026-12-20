@@ -133,6 +133,9 @@
   <div id="sessionStaleWarn" class="warn hidden">
     ⚠️ 登录态检查已 <span id="sessionStaleAge">—</span> 分钟没有成功更新，当前无法判断登录后状态；这不是确认会话失效。
   </div>
+  <div id="maintenanceWarn" class="warn hidden">
+    ⚠️ 官方平台正在停机 / 系统维护，网站和登录入口暂时不可用；维护结束后会自动恢复监测。
+  </div>
   <div id="warn" class="warn hidden">
     ⚠️ 还没有配置微信推送（Server酱 / PushPlus）喵。目前只有本机弹窗和这个看板，出了故障不会推到手机上喵。
     打开 <code>config.json</code> 填入 sendKey 后，运行一次 <code>test-notify.ps1</code> 即可打通喵。
@@ -275,6 +278,9 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   if (localNetBad) {
     pill.className = 'pill down';
     pill.textContent = '本地网络异常';
+  } else if (S.status === 'MAINTENANCE') {
+    pill.className = 'pill unknown';
+    pill.textContent = '平台维护';
   } else if (overall === 'DOWN') {
     pill.className = 'pill down';
     pill.textContent = '异常';
@@ -287,9 +293,6 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   } else if (D.sessionStale) {
     pill.className = 'pill unknown';
     pill.textContent = '登录态未知';
-  } else if (S.status === 'MAINTENANCE') {
-    pill.className = 'pill unknown';
-    pill.textContent = '平台维护';
   } else if (S.status === 'BUSY') {
     pill.className = 'pill unknown';
     pill.textContent = '平台繁忙';
@@ -313,12 +316,15 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     }
   }
   if ($('sessionStaleWarn')) {
-    if (D.sessionStale && !localNetBad && overall !== 'DOWN') {
+    if (D.sessionStale && !localNetBad && overall !== 'DOWN' && S.status !== 'MAINTENANCE') {
       $('sessionStaleAge').textContent = D.sessionAgeMinutes || '—';
       $('sessionStaleWarn').className = 'warn';
     } else {
       $('sessionStaleWarn').className = 'warn hidden';
     }
+  }
+  if ($('maintenanceWarn')) {
+    $('maintenanceWarn').className = (S.status === 'MAINTENANCE' && !localNetBad) ? 'warn' : 'warn hidden';
   }
 
   if (D.notifyConfigured) { $('warn').className = 'warn hidden'; } else { $('warn').className = 'warn'; }
@@ -385,15 +391,18 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     var tr = document.createElement('tr');
     var td1 = document.createElement('td');
     var dot = document.createElement('span');
-    var rowUnknown = !!localNetBad || overall === 'DOWN' || !!D.sessionStale;
+    var isMaintenance = (S.status === 'MAINTENANCE');
+    var rowUnknown = !!localNetBad || overall === 'DOWN' || !!D.sessionStale || isMaintenance;
     dot.className = 'dot ' + (rowUnknown ? 'unknown' : (S.bad ? 'down' : (S.status === 'OK' ? 'up' : 'unknown')));
     td1.appendChild(dot);
     td1.appendChild(document.createTextNode('登录后访问综评应用（模拟点击）'));
     tr.appendChild(td1);
     var td2 = document.createElement('td');
-    td2.textContent = rowUnknown
-      ? (localNetBad ? '未知（本地网络异常）' : (overall === 'DOWN' ? '未知（网站故障）' : '未知（检查数据过期）'))
-      : (S.label || '—');
+    td2.textContent = isMaintenance
+      ? '平台维护（官方停机升级）'
+      : (rowUnknown
+        ? (localNetBad ? '未知（本地网络异常）' : (overall === 'DOWN' ? '未知（网站故障）' : '未知（检查数据过期）'))
+        : (S.label || '—'));
     if (!rowUnknown && S.bad) { td2.style.color = '#dc2626'; }
     tr.appendChild(td2);
     var td3 = document.createElement('td'); td3.textContent = '—'; tr.appendChild(td3);
@@ -685,6 +694,12 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
     $('sessionState').style.color = '#64748b';
     $('sessionDetail').textContent = '本地网络异常，无法判断登录态';
     if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = ''; }
+  } else if (S.status === 'MAINTENANCE') {
+    $('authWarn').className = 'warn warn-auth hidden';
+    $('sessionState').textContent = '平台维护';
+    $('sessionState').style.color = '#b45309';
+    $('sessionDetail').textContent = '官方计划停机升级，暂时无法访问';
+    if ($('sessionLastCheck')) { $('sessionLastCheck').textContent = S.lastCheck ? ('最近检查 ' + fmtShort(S.lastCheck)) : ''; }
   } else if (overall === 'DOWN') {
     // 网站整体故障时，优先显示故障本身，不展示可能过期的登录态结果
     $('authWarn').className = 'warn warn-auth hidden';
