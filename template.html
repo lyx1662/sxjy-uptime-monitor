@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>山西省教育公共服务平台 · 可用性监测</title>
 <script>
   (function () {
@@ -120,6 +121,7 @@
     <div class="header-right">
       <div id="overallPill" class="pill unknown">检测中</div>
       <a class="theme-btn" href="changelog.html" target="_blank" title="查看版本更新日志">📜 更新日志</a>
+      <button id="refreshNow" class="theme-btn" title="立即重新读取最新看板数据" onclick="location.reload()">🔄 刷新</button>
       <button id="themeToggle" class="theme-btn" title="切换深色/浅色模式">🌙 深色模式</button>
     </div>
   </header>
@@ -764,7 +766,13 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
         sessionStorage.setItem(KEY, JSON.stringify({ y: window.scrollY, ev: box1 ? box1.scrollTop : 0 }));
       } catch (e) { }
     });
-    setTimeout(function () { location.reload(); }, 30000);
+    setTimeout(function () {
+      try {
+        // 带时间戳刷新，避免浏览器缓存旧版本看板
+        var base = location.href.split('#')[0].replace(/([?&])_r=\d+(&|$)/, '$1').replace(/[?&]$/, '');
+        location.replace(base + (base.indexOf('?') >= 0 ? '&' : '?') + '_r=' + Date.now());
+      } catch (e) { location.reload(); }
+    }, 30000);
   })();
 })();
 </script>
