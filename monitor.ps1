@@ -1130,7 +1130,14 @@ function Send-ServerChan {
         $code = [int]$resp.StatusCode
         $resp.Dispose()
         if ($code -ne 200) {
-            return [pscustomobject]@{ Channel = $channel; Ok = $false; Message = ('HTTP ' + $code) }
+            $detail = ''
+            try {
+                $errJson = $body | ConvertFrom-Json
+                $detail = [string](Get-CfgValue $errJson 'message' '')
+            } catch { }
+            $msg = 'HTTP ' + $code
+            if (-not [string]::IsNullOrWhiteSpace($detail)) { $msg = $msg + '：' + $detail }
+            return [pscustomobject]@{ Channel = $channel; Ok = $false; Message = $msg }
         }
         $json = $null
         try { $json = $body | ConvertFrom-Json } catch { }
@@ -1428,7 +1435,7 @@ function Show-LocalToast {
         $sh = New-Object -ComObject WScript.Shell
         $icon = 0
         if ($Level -eq 'down') { $icon = 16 }
-        $null = $sh.Popup($balloonText, 8, $Title, $icon)
+        $null = $sh.Popup($balloonText, 20, $Title, $icon)
         Write-MonitorLog 'INFO' '本机弹窗已显示（WScript.Popup）'
     } catch {
         Write-MonitorLog 'WARN' ('本机弹窗失败：' + $_.Exception.Message)
