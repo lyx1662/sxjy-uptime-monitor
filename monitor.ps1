@@ -1851,11 +1851,12 @@ function Write-MonitorDashboard {
             $verInfo = Get-Content -LiteralPath $script:P.VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
         }
     } catch { $verInfo = $null }
-    if ($null -eq $verInfo) { $verInfo = [pscustomobject]@{ version = ''; buildDate = ''; updatedAt = '' } }
+    if ($null -eq $verInfo) { $verInfo = [pscustomobject]@{ version = ''; build = ''; buildDate = ''; updatedAt = '' } }
 
     $data = [ordered]@{
         generatedAt      = $Now.ToString('o')
         version          = [string]$verInfo.version
+        build            = [string]$verInfo.build
         buildDate        = [string]$verInfo.buildDate
         updatedAt        = ConvertTo-IsoString $verInfo.updatedAt
         overall          = $combinedInfo.overall

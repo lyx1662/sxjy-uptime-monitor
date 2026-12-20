@@ -732,7 +732,7 @@ window.__MONITOR_DATA__ = __MONITOR_JSON__;
   setInterval(tickLive, 1000);
 
   if ($('versionLine')) {
-    var vtxt = '版本 v' + (D.version || '—') + ' · 搭建于 ' + (D.buildDate || '—') + ' · 最近更新 ' + (D.updatedAt ? fmtShort(D.updatedAt) : '—');
+    var vtxt = '版本 v' + (D.version || '—') + (D.build ? (' · 配置号 ' + D.build) : '') + ' · 搭建于 ' + (D.buildDate || '—') + ' · 最近更新 ' + (D.updatedAt ? fmtShort(D.updatedAt) : '—');
     $('versionLine').textContent = vtxt;
   }
   if ($('eventsFresh')) {

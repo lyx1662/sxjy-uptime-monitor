@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
     普通用户一键更新工具
     - 默认从 GitHub 最新正式版（Latest）检查并更新
@@ -41,10 +41,37 @@ function Write-Ok { param([string]$Text) Write-Host $Text -ForegroundColor Green
 function Write-Warn2 { param([string]$Text) Write-Host $Text -ForegroundColor Yellow; Write-Log ('WARN ' + $Text) }
 function Write-Err2 { param([string]$Text) Write-Host $Text -ForegroundColor Red; Write-Log ('ERROR ' + $Text) }
 
+function Get-VersionInfo {
+    param([string]$Path = $versionFile)
+    if (-not (Test-Path -LiteralPath $Path)) { throw '找不到 version.json，请在项目根目录运行升级工具。' }
+    $v = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $b = ''
+    if ($null -ne $v.PSObject.Properties['build']) { $b = [string]$v.build }
+    return [pscustomobject]@{ Version = [string]$v.version; Build = $b.Trim() }
+}
 function Get-LocalVersion {
-    if (-not (Test-Path -LiteralPath $versionFile)) { throw '找不到 version.json，请在项目根目录运行升级工具。' }
-    $v = Get-Content -LiteralPath $versionFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    return [string]$v.version
+    return (Get-VersionInfo).Version
+}
+function Format-BuildLabel {
+    param([string]$Build)
+    if ([string]::IsNullOrWhiteSpace($Build)) { return '' }
+    return ('（配置号 ' + $Build + '）')
+}
+function Test-IsNewerPackage {
+    param([string]$LocalVersion, [string]$LocalBuild, [string]$PkgVersion, [string]$PkgBuild)
+    $ls = Convert-SemVer $LocalVersion
+    $ps = Convert-SemVer $PkgVersion
+    if ($ps -gt $ls) { return $true }
+    if ($ps -lt $ls) { return $false }
+    # 版本号相同：按配置号（日期时间）判断同版本热更新
+    if ([string]::IsNullOrWhiteSpace($PkgBuild)) { return $false }
+    if ([string]::IsNullOrWhiteSpace($LocalBuild)) { return $true }
+    $lb = [long]0
+    $pb = [long]0
+    if ([long]::TryParse($LocalBuild, [ref]$lb) -and [long]::TryParse($PkgBuild, [ref]$pb)) {
+        return ($pb -gt $lb)
+    }
+    return ([string]$PkgBuild -gt [string]$LocalBuild)
 }
 function Convert-SemVer {
     param([string]$Text)
@@ -138,8 +165,10 @@ function Invoke-SelfTest {
 }
 
 function Main {
-    $localVersion = Get-LocalVersion
-    Write-Info ('当前本地版本：' + $localVersion)
+    $localInfo = Get-VersionInfo
+    $localVersion = $localInfo.Version
+    $localBuild = $localInfo.Build
+    Write-Info ('当前本地版本：' + $localVersion + (Format-BuildLabel $localBuild))
 
     # 优先使用放在升级工具目录/项目根目录的离线更新包，完全不需要联网
     if ([string]::IsNullOrWhiteSpace($ZipPath)) {
@@ -188,10 +217,6 @@ function Main {
     try {
         if ($zipToUse -eq '' -and $null -ne $release) {
             $targetVersion = [string]$release.tag_name
-            if ($CheckOnly) {
-                Write-Info ('最新正式版：' + $targetVersion)
-                return
-            }
             Write-Host ''
             if (-not [string]::IsNullOrWhiteSpace([string]$release.body)) {
                 Write-Host '更新说明（节选）：' -ForegroundColor Cyan
@@ -218,18 +243,19 @@ function Main {
         $packageRoot = Expand-Package -Zip $zipToUse -TempDir (Join-Path $tempDir 'extract')
 
         $pkgVersionFile = Join-Path $packageRoot 'version.json'
-        $pkgVersion = [string]((Get-Content -LiteralPath $pkgVersionFile -Raw -Encoding UTF8 | ConvertFrom-Json).version)
+        $pkgInfo = Get-VersionInfo -Path $pkgVersionFile
+        $pkgVersion = [string]$pkgInfo.Version
+        $pkgBuild = [string]$pkgInfo.Build
         if ([string]::IsNullOrWhiteSpace($targetVersion)) { $targetVersion = $pkgVersion }
-        Write-Info ('压缩包版本：' + $pkgVersion)
+        Write-Info ('压缩包版本：' + $pkgVersion + (Format-BuildLabel $pkgBuild))
 
         foreach ($required in @('monitor.ps1', 'session-check.ps1', 'template.html', 'version.json')) {
             if (-not (Test-Path -LiteralPath (Join-Path $packageRoot $required))) { throw ('新版压缩包缺少文件：' + $required) }
         }
 
-        $localSem = Convert-SemVer $localVersion
-        $pkgSem = Convert-SemVer $pkgVersion
-        if ($pkgSem -le $localSem -and -not $AllowDowngrade) {
-            Write-Ok '当前已经是最新版本（或本地版本更高），不需要更新。'
+        $hasUpdate = Test-IsNewerPackage -LocalVersion $localVersion -LocalBuild $localBuild -PkgVersion $pkgVersion -PkgBuild $pkgBuild
+        if (-not $hasUpdate -and -not $AllowDowngrade) {
+            Write-Ok ('当前已经是最新版本' + (Format-BuildLabel $localBuild) + '（或本地版本更高），不需要更新。')
             Write-Info '如果你确认要用这个 ZIP 覆盖，请加参数 -AllowDowngrade 再运行。'
             return
         }
@@ -240,13 +266,13 @@ function Main {
         }
 
         if ($CheckOnly) {
-            Write-Info ('可更新：本地 ' + $localVersion + ' -> ' + $pkgVersion)
+            Write-Info ('可更新：本地 ' + $localVersion + (Format-BuildLabel $localBuild) + ' -> ' + $pkgVersion + (Format-BuildLabel $pkgBuild))
             return
         }
 
         Write-Host ''
         if (-not $Force) {
-            $answer = Read-Host ('确认更新到 ' + $pkgVersion + ' 吗？更新前会自动备份，数据文件不会动。(y/N)')
+            $answer = Read-Host ('确认更新到 ' + $pkgVersion + (Format-BuildLabel $pkgBuild) + ' 吗？更新前会自动备份，数据文件不会动。(y/N)')
             if ($answer -notmatch '^[Yy]') { Write-Info '已取消更新。'; return }
         }
 
@@ -258,7 +284,7 @@ function Main {
         }
 
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        $backupDir = Join-Path $backupRoot ('update-' + $stamp + '-' + $localVersion)
+        $backupDir = Join-Path $backupRoot ('update-' + $stamp + '-' + $localVersion + $(if ($localBuild) { '-' + $localBuild } else { '' }))
         New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
         Write-Info ('正在备份旧程序到：' + $backupDir)
         Copy-ProgramTree -Source $root -Dest $backupDir
@@ -271,7 +297,7 @@ function Main {
                 if (Start-MonitorTask -TaskName $taskName) { Write-Ok ('已重新启动计划任务：' + $taskName) }
                 else { Write-Warn2 '计划任务启动失败，请手动运行“安装计划任务.cmd”或检查任务计划程序。' }
             }
-            Write-Ok ('更新完成：' + $localVersion + ' -> ' + $pkgVersion)
+            Write-Ok ('更新完成：' + $localVersion + (Format-BuildLabel $localBuild) + ' -> ' + $pkgVersion + (Format-BuildLabel $pkgBuild))
             Write-Ok ('旧程序备份在：' + $backupDir)
             Write-Info ('更新日志：' + $logFile)
         } catch {
