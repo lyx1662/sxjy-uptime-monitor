@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 # 🐳 山西省教育公共服务平台 · 可用性监测
 
@@ -7,6 +7,9 @@
 [![License](https://img.shields.io/github/license/lyx1662/sxjy-uptime-monitor)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-blue)
 ![PowerShell](https://img.shields.io/badge/PowerShell-7-5391FE)
+[![Last commit](https://img.shields.io/github/last-commit/lyx1662/sxjy-uptime-monitor?label=last%20commit)](https://github.com/lyx1662/sxjy-uptime-monitor/commits/main)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](https://github.com/lyx1662/sxjy-uptime-monitor/pulls)
 
 **每隔 2 分钟自动探测省平台官网 / 登录入口 / 认证后端 / 综评入口，登录态异常、平台繁忙、网站故障、本地断网和恢复都会通知，并生成一个好看的本地看板。**
 
@@ -386,12 +389,18 @@ sxjy-monitor\
 
 ## 🙏 致谢
 
-- [DeepSeek Harness](https://github.com/deepseek-ai) 提供的开发环境
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供的开发环境与徽章支持
 - [Server酱](https://sct.ftqq.com/) 提供的微信推送
 - 所有帮忙测试、提建议的同学
 
 <div align="center">
 
 **如果这个项目帮到了你，点个 ⭐ Star 支持一下吧喵～**
+
+</div>
+
+<div align="center">
+
+[![powered by dsh](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
 </div>
