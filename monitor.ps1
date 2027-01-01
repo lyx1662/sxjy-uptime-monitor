@@ -1659,6 +1659,8 @@ function Update-PlatformRunStats {
             $pauseStart = Get-LocalSessionBadStartFromEvents
             if ($null -eq $pauseStart) { $pauseStart = ConvertTo-DateTimeSafe $sess.lastCheck }
             if ($null -eq $pauseStart) { $pauseStart = $Now }
+            # 平台状态起点之前的时间不属于本轮，不参与本轮“未监测未计”
+            if ($null -ne $prevRun -and $pauseStart -lt $prevRun) { $pauseStart = $prevRun }
             $State.sessionBadSince = $pauseStart.ToString('o')
             # 如果唤醒后第一次检查就发现会话失效，先把睡前空档补进“未计”
             if ($null -ne $PrevCheck) {
@@ -1671,7 +1673,9 @@ function Update-PlatformRunStats {
     } else {
         $pauseSince = ConvertTo-DateTimeSafe $State.sessionBadSince
         if ($null -ne $pauseSince) {
-            $pauseSec = [long](($Now - $pauseSince).TotalSeconds)
+            $pauseOverlapStart = $pauseSince
+            if ($null -ne $prevRun -and $pauseOverlapStart -lt $prevRun) { $pauseOverlapStart = $prevRun }
+            $pauseSec = [long](($Now - $pauseOverlapStart).TotalSeconds)
             if ($pauseSec -gt 0) { $State.platformExcludedSeconds = [long]$State.platformExcludedSeconds + $pauseSec }
             $State.sessionBadSince = $null
         }
@@ -1701,6 +1705,10 @@ function Update-PlatformRunStats {
         $State.platformSince = $runStart.ToString('o')
         $State.platformStatus = $currentStatus
         $State.platformExcludedSeconds = 0
+        if ($localBadNow) {
+            $curPause = ConvertTo-DateTimeSafe $State.sessionBadSince
+            if ($null -eq $curPause -or $curPause -lt $runStart) { $State.sessionBadSince = $runStart.ToString('o') }
+        }
         return
     }
 
@@ -1793,7 +1801,9 @@ function Write-MonitorDashboard {
         }
         if ([bool]$sessionInfo.localBad) {
             $sessionSince = ConvertTo-DateTimeSafe $State.sessionBadSince
-            if ($null -ne $sessionSince -and $sessionSince -gt $stateSince -and $sessionSince -lt $activeEnd) { $activeEnd = $sessionSince }
+            if ($null -ne $sessionSince -and $sessionSince -lt $activeEnd) {
+                if ($sessionSince -gt $stateSince) { $activeEnd = $sessionSince } else { $activeEnd = $stateSince }
+            }
         }
         $nowMs = [DateTimeOffset]::new($activeEnd).ToUnixTimeMilliseconds()
         $wallSec = [long][math]::Max(0, ($activeEnd - $stateSince).TotalSeconds)
