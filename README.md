@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # 🐳 山西省教育公共服务平台 · 可用性监测
 
@@ -56,9 +56,9 @@
 
 <div align="center">
 
-![看板预览](docs/dashboard-preview.png?v=202612201925)
+![看板预览](docs/dashboard-preview.png?v=202701011135)
 
-![更新日志页面](docs/changelog-preview.png?v=202612201925)
+![更新日志页面](docs/changelog-preview.png?v=202701011135)
 
 </div>
 
@@ -324,7 +324,7 @@ sxjy-monitor\
 
 ## 🗓️ 版本历史
 
-- 当前正式版：**v2.0.0**（配置号 **202612201925**）
+- 当前正式版：**v2.0.0**（配置号 **202701011135**）
 - 完整更新日志见看板右上角“📜 更新日志”，或看 [version.json](version.json)；
 - 历史正式版标签：`v1.0.0` ~ `v1.9.7`，以及当前 `v2.0.0`。
 
