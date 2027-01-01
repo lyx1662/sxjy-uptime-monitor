@@ -55,9 +55,9 @@
 
 <div align="center">
 
-![看板预览](docs/dashboard-preview.png?v=202612201925)
+![看板预览](docs/dashboard-preview.png?v=202701011135)
 
-![更新日志页面](docs/changelog-preview.png?v=202612201925)
+![更新日志页面](docs/changelog-preview.png?v=202701011135)
 
 </div>
 
@@ -317,8 +317,8 @@ sxjy-monitor\
 
 ## 🗓️ 版本历史
 
-- 当前 Beta 版本：**v2.0.0-beta.2**（配置号 **202612201925**）
-- 当前正式版：**v2.0.0**（功能与 Beta 同步，数据各自独立；正式版当前配置号同为 **202612201925**）
+- 当前 Beta 版本：**v2.0.0-beta.2**（配置号 **202701011135**）
+- 当前正式版：**v2.0.0**（功能与 Beta 同步，数据各自独立；正式版当前配置号同为 **202701011135**）
 - 完整更新日志见看板右上角“📜 更新日志”，或看 [version.json](version.json)；
 - Beta 标签：`v2.0.0-beta.1`、`v2.0.0-beta.2`；正式版标签：`v1.0.0` ~ `v1.9.7`、`v2.0.0`。
 
